@@ -1,9 +1,10 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { Gateway, Resposta } from './gateway.ts';
+import { TIPOS_HANDOFF } from './tipos.ts';
 
 /**
- * Monta um servidor MCP com as 15 ações em cima de um Gateway.
+ * Monta um servidor MCP com as 16 ações em cima de um Gateway.
  * Cada conexão (stdio, ou cada sessão HTTP) ganha o seu servidor; todos dividem o mesmo Gateway,
  * então abas, pendentes, hand-offs e o botão Parar são um só estado.
  */
@@ -71,8 +72,22 @@ export function criarServidorMcp(g: Gateway): McpServer {
   });
   registrar(
     'hand_off',
-    'Pede ao Felipe para fazer um passo na aba (login, senha, 2FA, CAPTCHA, pagamento). Pare e espere.',
-    { aba, motivo: z.string() },
+    'Pede ao Felipe para fazer um passo na aba (login, senha, 2FA, CAPTCHA, pagamento). Devolve um id: ' +
+      'use aguardar com ele para saber quando ele terminou.',
+    {
+      aba,
+      motivo: z.string().describe('o que ele precisa fazer, em uma frase'),
+      tipo: z.enum(TIPOS_HANDOFF).optional().describe('login quando é para entrar num site com a conta dele'),
+    },
+  );
+  registrar(
+    'aguardar',
+    'Espera o Felipe responder um pedido (needs_confirmation ou hand_off) e devolve o desfecho: o resultado ' +
+      'da ação se ele confirmou, um erro se negou ou se o pedido venceu. Você não aprova nada: só ele, no app.',
+    {
+      id: z.string().describe('id devolvido por needs_confirmation ou hand_off'),
+      segundos: z.number().min(1).max(60).optional().describe('quanto esperar nesta chamada (padrão 30)'),
+    },
   );
   return s;
 }

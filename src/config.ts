@@ -14,9 +14,29 @@ export type Config = ConfigSites & {
   perfil: string;
   modo: 'cdp' | 'extensao';
   rotina?: boolean;
+  /** Minutos que um pedido de confirmação espera pelo Felipe antes de vencer. */
+  confirmacaoMin: number;
+  extensao: OpcoesExtensao;
 };
 
+/** Modo extensão: a Alice entra no Chrome do dia a dia do Felipe pela extensão do Playwright. */
+export type OpcoesExtensao = {
+  /** Pasta do perfil dentro do Chrome (Default, Profile 1...). */
+  perfil?: string;
+  /** Cor do grupo de abas "Alice": blue, red, yellow, green, pink, purple, cyan ou orange. */
+  cor: string;
+  /** Segundos esperando o Felipe aprovar a conexão na página da extensão. */
+  esperaS: number;
+  /** No WSL, roda o Playwright MCP no Node do Windows (onde estão o Chrome e a extensão). Padrão: sim no WSL. */
+  motorNoWindows?: boolean;
+};
+
+let perfilCache: string | undefined;
 function perfilPadrao(): string {
+  perfilCache ??= calcularPerfil();
+  return perfilCache;
+}
+function calcularPerfil(): string {
   if (process.env.WSL_DISTRO_NAME) {
     const la = execFileSync('cmd.exe', ['/c', 'echo %LOCALAPPDATA%'], { encoding: 'utf8', cwd: '/mnt/c' }).trim();
     return `${la}\\AliceNavegador\\perfil`;
@@ -28,7 +48,17 @@ function perfilPadrao(): string {
 export function lerConfig(): Config {
   const f = join(PASTA, 'config.json');
   const salvo = existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : {};
-  return { sites: {}, porta: 9333, controle: 7421, mcpHttp: 7422, perfil: perfilPadrao(), modo: 'cdp', ...salvo };
+  return {
+    sites: {},
+    porta: 9333,
+    controle: 7421,
+    mcpHttp: 7422,
+    modo: 'cdp',
+    confirmacaoMin: 10,
+    ...salvo,
+    perfil: salvo.perfil ?? perfilPadrao(),
+    extensao: { cor: 'purple', esperaS: 120, ...salvo.extensao },
+  };
 }
 
 /** Token do canal de controle (confirmar/negar/parar). Só o núcleo lê; fica fora do repositório, modo 0600. */
@@ -44,6 +74,18 @@ export function tokenAdmin(): string {
 export function tokenMcp(): string {
   const doAmbiente = process.env.ALICE_NAV_MCP_TOKEN?.trim();
   return doAmbiente ? doAmbiente : tokenDoArquivo('mcp.token');
+}
+
+/**
+ * Token da extensão do Playwright (página "Manage clients" da extensão). Opcional: sem ele, cada conexão
+ * abre a página da extensão no Chrome e o Felipe aprova ali, escolhendo as abas. Nunca é gerado aqui.
+ * Vem de PLAYWRIGHT_MCP_EXTENSION_TOKEN ou de extensao.token na pasta de config (modo 0600).
+ */
+export function tokenExtensao(): string | undefined {
+  const doAmbiente = process.env.PLAYWRIGHT_MCP_EXTENSION_TOKEN?.trim();
+  if (doAmbiente) return doAmbiente;
+  const f = join(PASTA, 'extensao.token');
+  return existsSync(f) ? readFileSync(f, 'utf8').trim() || undefined : undefined;
 }
 
 function tokenDoArquivo(nome: string): string {

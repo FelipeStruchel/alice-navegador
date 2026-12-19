@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { embrulhar } from './conteudo.ts';
 import { type ConfigSites, campoSensivel, decidir, dominioDe, nivelDe } from './politica.ts';
-import { ACOES, type ErroTipo, type NomeAcao } from './tipos.ts';
+import { ACOES, type ErroTipo, type NomeAcao, TIPOS_HANDOFF, type TipoHandoff } from './tipos.ts';
 
 export type RespostaMotor = { texto: string; imagens: { data: string; mimeType: string }[]; erro: boolean };
 export interface Motor {
@@ -20,7 +20,7 @@ export type Resposta =
       aviso?: string;
     }
   | { status: 'needs_confirmation'; id: string; site: string | null; elemento: string; efeito: string; motivo: string }
-  | { status: 'aguardando_usuario'; id: string; motivo: string }
+  | { status: 'aguardando_usuario'; id: string; motivo: string; aba?: string }
   | { status: 'erro'; erro: ErroTipo | 'erro_motor'; mensagem: string };
 
 type Aba = {
@@ -41,6 +41,42 @@ type Pendente = {
   criado: number;
 };
 
+/**
+ * O que o núcleo (e o app) recebe para pedir um sim ao Felipe ou avisar de um passo dele.
+ * Não traz nada que não esteja na tela dele: site, elemento, o que será digitado, o motivo.
+ */
+export type Pedido = {
+  id: string;
+  tipo: 'confirmacao' | 'hand_off';
+  acao: NomeAcao;
+  aba: string;
+  dominio: string | null;
+  url: string;
+  titulo: string;
+  elemento: string;
+  efeito: string;
+  motivo: string;
+  /** Texto que será digitado ou opções escolhidas (type, fill_form, select_option), cortado em 200 caracteres. */
+  valores?: string[];
+  handoff?: TipoHandoff;
+  criado: string;
+  /** Só confirmações vencem; um hand-off espera o Felipe o tempo que for. */
+  vence?: string;
+  temImagem: boolean;
+};
+
+export type Desfecho = 'confirmado' | 'negado' | 'vencido' | 'cancelado' | 'devolvido';
+
+export type Evento =
+  | { tipo: 'pedido'; pedido: Pedido }
+  | { tipo: 'resolvido'; id: string; desfecho: Desfecho; quem?: string }
+  | { tipo: 'login'; dominio: string }
+  | { tipo: 'parado' }
+  | { tipo: 'retomado' }
+  | { tipo: 'navegador'; estado: 'conectando' | 'conectado' | 'desconectado'; motivo?: string };
+
+type Espera = { pronto: Promise<Resposta>; resolver: (r: Resposta) => void; final?: Resposta };
+
 export type OpcoesGateway = {
   motor: Motor;
   config: () => ConfigSites;
@@ -48,6 +84,10 @@ export type OpcoesGateway = {
   abasIniciaisSaoDela: boolean;
   rotina?: boolean;
   limiteTexto?: number;
+  /** Minutos até um pedido de confirmação vencer (padrão 10). */
+  confirmacaoMin?: number;
+  /** Chamado quando o Felipe devolve um hand-off de login: o site entra na lista de logins do perfil. */
+  aoLogin?: (dominio: string) => void;
 };
 
 const LINHA_ABA = /^- (\d+): (\(current\) )?\[(.*?)\]\((.*)\)\s*$/;
@@ -58,7 +98,11 @@ export class Gateway {
   private abas: Aba[] = [];
   private seq = 0;
   private pendentes = new Map<string, Pendente>();
-  private handoffs = new Map<string, { aba: string; motivo: string }>();
+  private handoffs = new Map<string, { aba: string; motivo: string; pedido: Pedido }>();
+  private pedidos = new Map<string, Pedido>();
+  private imagens = new Map<string, { data: string; mimeType: string }>();
+  private esperas = new Map<string, Espera>();
+  private ouvintes = new Set<(e: Evento) => void>();
   private parado = false;
   private iniciado = false;
   /** Texto lido por domínio, para barrar copiar de um site para outro sem pedido explícito. */
@@ -69,75 +113,281 @@ export class Gateway {
   }
 
   // ---------- controle (só o núcleo; nunca exposto como ferramenta MCP) ----------
-  listarPendentes() {
-    return [...this.pendentes.values()].map(({ id, acao, dominio, elemento }) => ({ id, acao, dominio, elemento }));
+  /** Assina os eventos (pedido novo, resolvido, parado...). Devolve a função que cancela a assinatura. */
+  ouvir(f: (e: Evento) => void): () => void {
+    this.ouvintes.add(f);
+    return () => this.ouvintes.delete(f);
+  }
+  emitir(e: Evento) {
+    for (const f of this.ouvintes) {
+      try {
+        f(e);
+      } catch {
+        /* um ouvinte com erro não derruba o gateway */
+      }
+    }
+  }
+  /** Pedidos em aberto: confirmações e hand-offs, do mais antigo ao mais novo. */
+  listarPendentes(): Pedido[] {
+    return [...this.pedidos.values()];
+  }
+  imagemDoPedido(id: string) {
+    return this.imagens.get(id);
   }
   parar() {
     this.parado = true;
-    this.pendentes.clear();
+    for (const id of [...this.pendentes.keys()]) this.encerrar(id, 'cancelado', 'parar');
     this.o.log({ acao: 'parar', decisao: 'parado' });
+    this.emitir({ tipo: 'parado' });
   }
   retomar() {
     this.parado = false;
+    this.emitir({ tipo: 'retomado' });
   }
+  estaParado() {
+    return this.parado;
+  }
+  /** Nega uma confirmação, ou cancela um hand-off (o Felipe desistiu do passo). */
   negarPendente(id: string, quem: string) {
     const p = this.pendentes.get(id);
-    if (!p) return false;
-    this.pendentes.delete(id);
-    this.o.log({
-      aba: p.aba,
-      dominio: p.dominio ?? undefined,
-      acao: p.acao,
-      decisao: 'confirmacao_negada',
-      quemConfirmou: quem,
-    });
-    return true;
-  }
-  devolverHandoff(id: string) {
+    if (p) {
+      this.o.log({
+        aba: p.aba,
+        dominio: p.dominio ?? undefined,
+        acao: p.acao,
+        decisao: 'confirmacao_negada',
+        quemConfirmou: quem,
+      });
+      this.encerrar(id, 'negado', quem);
+      return true;
+    }
     const h = this.handoffs.get(id);
     if (!h) return false;
-    this.handoffs.delete(id);
+    this.o.log({ aba: h.aba, acao: 'hand_off', decisao: 'cancelado', quemConfirmou: quem });
+    this.encerrar(id, 'negado', quem);
+    return true;
+  }
+  devolverHandoff(id: string, quem = 'nucleo') {
+    const h = this.handoffs.get(id);
+    if (!h) return false;
     const a = this.abas.find((x) => x.id === h.aba);
     if (a) {
       a.refs.clear();
       a.texto.clear();
     } // a página mudou: refs velhos
     this.o.log({ aba: h.aba, acao: 'hand_off', decisao: 'devolvido' });
+    if (h.pedido.handoff === 'login' && h.pedido.dominio) {
+      this.o.aoLogin?.(h.pedido.dominio);
+      this.emitir({ tipo: 'login', dominio: h.pedido.dominio });
+    }
+    this.encerrar(id, 'devolvido', quem, {
+      status: 'ok',
+      aba: h.aba,
+      aviso: 'O Felipe terminou o passo e devolveu a aba. Faça um snapshot novo antes de agir.',
+    });
     return true;
   }
   async confirmarPendente(id: string, quem: string): Promise<Resposta> {
     const p = this.pendentes.get(id);
     if (!p) return { status: 'erro', erro: 'confirmacao_negada', mensagem: 'Pedido inexistente ou expirado.' };
+    if (this.parado) return { status: 'erro', erro: 'navegador_indisponivel', mensagem: 'Parado pelo botão Parar.' };
     this.pendentes.delete(id);
-    await this.sincronizar();
-    const aba = this.abas.find((a) => a.id === p.aba);
-    if (!aba || dominioDe(aba.url) !== p.dominio) {
-      return {
-        status: 'erro',
-        erro: 'confirmacao_negada',
-        mensagem: 'A aba ou o domínio mudou desde o pedido; refaça a ação.',
-      };
+    let r: Resposta;
+    try {
+      await this.sincronizar();
+      const aba = this.abas.find((a) => a.id === p.aba);
+      if (!aba || dominioDe(aba.url) !== p.dominio) {
+        r = {
+          status: 'erro',
+          erro: 'confirmacao_negada',
+          mensagem: 'A aba ou o domínio mudou desde o pedido; refaça a ação.',
+        };
+        this.encerrar(id, 'cancelado', quem, r);
+        return r;
+      }
+      this.o.log({
+        aba: p.aba,
+        dominio: p.dominio ?? undefined,
+        acao: p.acao,
+        decisao: 'confirmado',
+        quemConfirmou: quem,
+      });
+      r = await this.executar(p.acao, p.args, p.aba, true);
+    } catch (e: any) {
+      r = { status: 'erro', erro: 'erro_motor', mensagem: String(e?.message ?? e) };
     }
-    this.o.log({
-      aba: p.aba,
-      dominio: p.dominio ?? undefined,
-      acao: p.acao,
-      decisao: 'confirmado',
-      quemConfirmou: quem,
+    this.encerrar(id, 'confirmado', quem, r);
+    return r;
+  }
+
+  /**
+   * Abre uma aba no site para o Felipe entrar com a conta dele, dentro do perfil da Alice, e espera ele devolver.
+   * Só pelo canal de controle: quem pede é o Felipe (pelo app ou pela linha de comando), não o modelo.
+   */
+  async entrar(url: string): Promise<Resposta> {
+    if (this.parado) return { status: 'erro', erro: 'navegador_indisponivel', mensagem: 'Parado pelo botão Parar.' };
+    const dominio = dominioDe(url);
+    if (!dominio) return { status: 'erro', erro: 'site_bloqueado', mensagem: 'Endereço inválido.' };
+    const aberta = await this.abrirAba(url);
+    if (aberta.status !== 'ok' || !aberta.aba) return aberta;
+    const aba = this.abas.find((a) => a.id === aberta.aba)!;
+    return this.criarHandoff(aba, 'login', `Entrar em ${dominio} com a sua conta`, dominio);
+  }
+
+  /** Esquece abas, pedidos e hand-offs: o navegador foi trocado ou reconectado, e os ids antigos não valem. */
+  reiniciar(motivo = 'O navegador reconectou') {
+    for (const id of [...this.pedidos.keys()]) {
+      this.encerrar(id, 'cancelado', 'gateway', {
+        status: 'erro',
+        erro: 'navegador_indisponivel',
+        mensagem: `${motivo}; o pedido foi cancelado.`,
+      });
+    }
+    this.abas = [];
+    this.iniciado = false;
+  }
+
+  /**
+   * O modelo espera o desfecho de um pedido (confirmação ou hand-off) sem poder decidir nada.
+   * Volta o resultado da ação quando o Felipe confirma, o erro quando ele nega ou o pedido vence,
+   * ou "aguardando_usuario" se o prazo da espera acabar antes.
+   */
+  async aguardar(id: string, segundos = 30): Promise<Resposta> {
+    const e = this.esperas.get(String(id));
+    if (!e) return { status: 'erro', erro: 'pedido_desconhecido', mensagem: `Não há pedido ${id}.` };
+    if (e.final) return e.final;
+    const ms = Math.min(Math.max(segundos, 1), 60) * 1000;
+    let t: NodeJS.Timeout | undefined;
+    const prazo = new Promise<Resposta>((ok) => {
+      t = setTimeout(
+        () =>
+          ok({
+            status: 'aguardando_usuario',
+            id: String(id),
+            motivo: 'O Felipe ainda não respondeu. Pode aguardar de novo.',
+          }),
+        ms,
+      );
     });
-    return this.executar(p.acao, p.args, p.aba, true);
+    try {
+      return await Promise.race([e.pronto, prazo]);
+    } finally {
+      clearTimeout(t);
+    }
+  }
+
+  private abrirEspera(id: string) {
+    let resolver!: (r: Resposta) => void;
+    const pronto = new Promise<Resposta>((ok) => {
+      resolver = ok;
+    });
+    this.esperas.set(id, { pronto, resolver });
+  }
+
+  /** Fecha um pedido: tira das listas, guarda o desfecho para quem aguarda e avisa o núcleo. */
+  private encerrar(id: string, desfecho: Desfecho, quem?: string, resultado?: Resposta) {
+    const tinha = this.pedidos.has(id);
+    this.pendentes.delete(id);
+    this.handoffs.delete(id);
+    this.pedidos.delete(id);
+    this.imagens.delete(id);
+    const final: Resposta = resultado ?? {
+      status: 'erro',
+      erro: desfecho === 'vencido' ? 'confirmacao_vencida' : 'confirmacao_negada',
+      mensagem:
+        desfecho === 'vencido'
+          ? 'O Felipe não respondeu a tempo; nada foi feito.'
+          : desfecho === 'cancelado'
+            ? 'Pedido cancelado; nada foi feito.'
+            : 'O Felipe negou; nada foi feito.',
+    };
+    const e = this.esperas.get(id);
+    if (e && !e.final) {
+      e.final = final;
+      e.resolver(final);
+      setTimeout(() => this.esperas.delete(id), 30 * 60_000).unref();
+    }
+    if (tinha) this.emitir({ tipo: 'resolvido', id, desfecho, ...(quem ? { quem } : {}) });
+  }
+
+  private async registrarPedido(
+    aba: Aba,
+    base: Omit<Pedido, 'id' | 'aba' | 'dominio' | 'url' | 'titulo' | 'criado' | 'temImagem'>,
+    id: string,
+    dominio = dominioDe(aba.url),
+  ): Promise<Pedido> {
+    const agora = Date.now();
+    const img = await this.fotografar(aba);
+    if (img) this.imagens.set(id, img);
+    const pedido: Pedido = {
+      id,
+      aba: aba.id,
+      dominio,
+      url: aba.url,
+      titulo: aba.titulo,
+      criado: new Date(agora).toISOString(),
+      temImagem: !!img,
+      ...base,
+    };
+    if (base.tipo === 'confirmacao') {
+      const min = this.o.confirmacaoMin ?? 10;
+      pedido.vence = new Date(agora + min * 60_000).toISOString();
+      setTimeout(() => {
+        if (!this.pendentes.has(id)) return;
+        this.o.log({ aba: aba.id, dominio: pedido.dominio ?? undefined, acao: pedido.acao, decisao: 'vencido' });
+        this.encerrar(id, 'vencido', 'prazo');
+      }, min * 60_000).unref();
+    }
+    this.pedidos.set(id, pedido);
+    this.abrirEspera(id);
+    return pedido;
+  }
+
+  /** Foto da aba para o Felipe ver no app o que vai ser feito. Melhor esforço: sem foto, segue sem. */
+  private async fotografar(aba: Aba) {
+    try {
+      await this.selecionar(aba);
+      const r = await this.o.motor.chamar('browser_take_screenshot', { type: 'jpeg' });
+      return r.erro ? undefined : r.imagens[0];
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async criarHandoff(aba: Aba, tipo: TipoHandoff, motivo: string, dominio?: string | null): Promise<Resposta> {
+    const id = randomUUID();
+    await this.selecionar(aba).catch(() => {}); // traz a aba para a frente: é nela que o Felipe vai mexer
+    const pedido = await this.registrarPedido(
+      aba,
+      { tipo: 'hand_off', acao: 'hand_off', elemento: '', efeito: motivo, motivo, handoff: tipo },
+      id,
+      dominio ?? dominioDe(aba.url),
+    );
+    this.handoffs.set(id, { aba: aba.id, motivo, pedido });
+    this.emitir({ tipo: 'pedido', pedido });
+    this.o.log({
+      aba: aba.id,
+      dominio: pedido.dominio ?? undefined,
+      acao: 'hand_off',
+      decisao: 'aguardando_usuario',
+      motivo,
+    });
+    return { status: 'aguardando_usuario', id, motivo, aba: aba.id };
   }
 
   // ---------- entrada: as 15 ações ----------
   async acao(acao: NomeAcao, args: Record<string, any> = {}): Promise<Resposta> {
+    // aguardar só lê o desfecho de um pedido: não toca no navegador e vale até com o Parar ligado
+    if (acao === 'aguardar') return this.aguardar(String(args.id ?? ''), Number(args.segundos ?? 30));
     if (this.parado) return { status: 'erro', erro: 'navegador_indisponivel', mensagem: 'Parado pelo botão Parar.' };
     try {
       return await this.executar(acao, args, args.aba, false);
     } catch (e: any) {
       this.o.log({ acao, decisao: 'erro', erro: String(e?.message ?? e) });
-      const indisponivel = /ECONNREFUSED|closed|disconnected|not connected|navegador_indisponivel/i.test(
-        String(e?.message),
-      );
+      const indisponivel =
+        /ECONNREFUSED|closed|disconnected|not connected|navegador_indisponivel|did not connect|Extension not found/i.test(
+          String(e?.message),
+        );
       return {
         status: 'erro',
         erro: indisponivel ? 'navegador_indisponivel' : 'erro_motor',
@@ -163,6 +413,7 @@ export class Gateway {
             titulo: a.titulo ? embrulhar(a.titulo, dominioDe(a.url), 300) : '',
             url: a.url,
             dominio: dominioDe(a.url),
+            ...([...this.handoffs.values()].some((h) => h.aba === a.id) ? { aguardando_usuario: true } : {}),
           })),
       };
     }
@@ -170,16 +421,8 @@ export class Gateway {
     if (acao === 'hand_off') {
       const aba = this.abaPropria(abaId);
       if ('status' in aba) return aba;
-      const id = randomUUID();
-      this.handoffs.set(id, { aba: aba.id, motivo: args.motivo });
-      this.o.log({
-        aba: aba.id,
-        dominio: dominioDe(aba.url) ?? undefined,
-        acao,
-        decisao: 'aguardando_usuario',
-        motivo: args.motivo,
-      });
-      return { status: 'aguardando_usuario', id, motivo: String(args.motivo) };
+      const tipo = (TIPOS_HANDOFF as readonly string[]).includes(args.tipo) ? (args.tipo as TipoHandoff) : 'outro';
+      return this.criarHandoff(aba, tipo, String(args.motivo ?? ''));
     }
     const aba = this.abaPropria(abaId);
     if ('status' in aba) return aba;
@@ -245,15 +488,29 @@ export class Gateway {
     }
     if (precisaConfirmar && !confirmado) {
       const id = randomUUID();
+      const efeito = descreverEfeito(acao, elemento, args);
+      const pedido = await this.registrarPedido(
+        aba,
+        {
+          tipo: 'confirmacao',
+          acao,
+          elemento: elemento || acao,
+          efeito,
+          motivo: precisaConfirmar,
+          ...(valoresDe(acao, args) ? { valores: valoresDe(acao, args) } : {}),
+        },
+        id,
+      );
       this.pendentes.set(id, {
         id,
         acao,
         args,
         aba: aba.id,
-        dominio: dominioDe(aba.url),
+        dominio: pedido.dominio,
         elemento,
         criado: Date.now(),
       });
+      this.emitir({ tipo: 'pedido', pedido });
       this.o.log({
         aba: aba.id,
         dominio: dominioDe(aba.url) ?? undefined,
@@ -266,7 +523,7 @@ export class Gateway {
         id,
         site: dominioDe(aba.url),
         elemento: elemento || acao,
-        efeito: `${acao} ${elemento}`.trim(),
+        efeito,
         motivo: precisaConfirmar,
       };
     }
@@ -526,5 +783,39 @@ export class Gateway {
       linhas = linhas.filter((l) => l.toLowerCase().includes(t));
     }
     return linhas.join('\n');
+  }
+}
+
+const corta = (t: unknown) => {
+  const s = String(t ?? '');
+  return s.length > 200 ? `${s.slice(0, 200)}…` : s;
+};
+
+function valoresDe(acao: NomeAcao, a: Record<string, any>): string[] | undefined {
+  if (acao === 'type') return [corta(a.texto)];
+  if (acao === 'fill_form') return (a.campos ?? []).map((c: any) => corta(c.valor));
+  if (acao === 'select_option') return (a.valores ?? []).map(corta);
+  if (acao === 'press_key') return [corta(a.tecla)];
+  return undefined;
+}
+
+/** Frase curta, em português, do que a ação vai fazer. Vai para o app; o modelo recebe a mesma. */
+export function descreverEfeito(acao: NomeAcao, elemento: string, a: Record<string, any>): string {
+  const alvo = elemento || 'a página';
+  switch (acao) {
+    case 'click':
+      return `Clicar em ${alvo}`;
+    case 'type':
+      return `Digitar em ${alvo}`;
+    case 'fill_form':
+      return `Preencher ${(a.campos ?? []).length} campo(s): ${alvo}`;
+    case 'select_option':
+      return `Escolher opção em ${alvo}`;
+    case 'press_key':
+      return `Apertar ${corta(a.tecla)}`;
+    case 'handle_dialog':
+      return a.aceitar === true ? 'Aceitar o aviso da página' : 'Recusar o aviso da página';
+    default:
+      return `${acao} ${elemento}`.trim();
   }
 }

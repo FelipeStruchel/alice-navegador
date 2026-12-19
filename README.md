@@ -106,6 +106,9 @@ usa um perfil separado. O registro dos testes está em [`docs/teste-motor.md`](d
 o gateway (com um motor falso, sem Chrome), o transporte HTTP (tokens, `Host`, `Origin`, sessões, loopback)
 e o servidor em stdio e HTTP. `teste/e2e.mjs` faz o caminho completo com o Chrome real.
 
+No GitHub Actions, todo pull request checa os tipos e roda esses testes em Node 22 e 24, e confere as
+mensagens de commit no padrão Conventional Commits. Veja [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Estado
 
 Funciona hoje: modo CDP com perfil próprio, as 15 ações, a política, o canal de controle e os dois transportes.

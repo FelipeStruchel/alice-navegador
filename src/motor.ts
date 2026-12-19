@@ -11,6 +11,13 @@ export const VERSAO_PLAYWRIGHT_MCP = '0.0.88';
 export type OpcoesMotor =
   { modo: 'cdp'; cdp: string } | { modo: 'extensao'; token?: string; extensao: OpcoesExtensao; emWsl?: boolean };
 
+/**
+ * Valem nos dois modos. --no-webmcp: ferramentas que a própria página registra ficam de fora (a página não
+ * ganha voz no motor). --codegen none: o motor não devolve o código que rodou, que repetiria o que foi
+ * digitado, inclusive a senha de um login preenchido pelo app.
+ */
+const FLAGS_SEMPRE = ['--no-webmcp', '--codegen', 'none'];
+
 export type Comando = { command: string; args: string[]; env: Record<string, string>; cwd?: string };
 
 /** Caminho do cli.js do Playwright MCP instalado neste projeto (a versão de package-lock.json). */
@@ -36,7 +43,7 @@ export function comandoMotor(o: OpcoesMotor, ambiente: NodeJS.ProcessEnv = proce
   );
   delete env.PLAYWRIGHT_MCP_EXTENSION_TOKEN; // só passa adiante o token que o gateway escolheu
   if (o.modo === 'cdp') {
-    return { command: process.execPath, args: [cliLocal(), '--cdp-endpoint', o.cdp, '--no-webmcp'], env };
+    return { command: process.execPath, args: [cliLocal(), '--cdp-endpoint', o.cdp, ...FLAGS_SEMPRE], env };
   }
   const x = o.extensao;
   const flags = [
@@ -47,8 +54,7 @@ export function comandoMotor(o: OpcoesMotor, ambiente: NodeJS.ProcessEnv = proce
     x.cor,
     '--cdp-timeout',
     String(Math.round(x.esperaS * 1000)),
-    // Ferramentas que a própria página registra (WebMCP) ficam de fora: a página não ganha voz no motor.
-    '--no-webmcp',
+    ...FLAGS_SEMPRE,
     ...(x.perfil ? ['--profile-dir-name', x.perfil] : []),
   ];
   if (o.token) env.PLAYWRIGHT_MCP_EXTENSION_TOKEN = o.token;

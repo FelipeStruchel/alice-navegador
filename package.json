@@ -40,7 +40,9 @@
   "private": "true",
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
+    "@types/jsdom": "30.0.0",
     "@types/node": "^26.6.12",
+    "jsdom": "31.3.0",
     "typescript": "^7.1.2"
   },
   "engines": {

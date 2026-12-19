@@ -7,7 +7,8 @@
     "doc": "docs"
   },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test src/",
+    "start": "node src/servidor.ts"
   },
   "repository": {
     "type": "git",
@@ -16,12 +17,14 @@
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "type": "commonjs",
+  "type": "module",
   "bugs": {
     "url": "https://github.com/FelipeStruchel/alice-navegador/issues"
   },
   "homepage": "https://github.com/FelipeStruchel/alice-navegador#readme",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.3"
-  }
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
+  },
+  "private": "true"
 }

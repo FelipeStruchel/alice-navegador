@@ -1,4 +1,4 @@
-import { ACOES, type Decisao, type NomeAcao, type Nivel } from './tipos.ts';
+import { ACOES, type Decisao, type Nivel, type NomeAcao } from './tipos.ts';
 
 // Domínios que começam bloqueados: bancos, corretoras, carteiras, gerenciadores de senha.
 const BLOQUEADOS_PADRAO = [
@@ -39,7 +39,7 @@ export function dominioDe(url: string): string | null {
 }
 
 function casa(host: string, padrao: string) {
-  return host === padrao || host.endsWith('.' + padrao);
+  return host === padrao || host.endsWith(`.${padrao}`);
 }
 
 /** Nível de um domínio. Fora da lista: só leitura. Esquema não-web (chrome://, file:) é bloqueado. */

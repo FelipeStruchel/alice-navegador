@@ -15,5 +15,5 @@ export type Registro = {
 export function criarLog(arquivo: string) {
   mkdirSync(dirname(arquivo), { recursive: true });
   return (r: Registro) =>
-    appendFileSync(arquivo, JSON.stringify({ hora: new Date().toISOString(), ...r }) + '\n', { mode: 0o600 });
+    appendFileSync(arquivo, `${JSON.stringify({ hora: new Date().toISOString(), ...r })}\n`, { mode: 0o600 });
 }

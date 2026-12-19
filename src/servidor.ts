@@ -1,15 +1,15 @@
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { Gateway } from './gateway.ts';
-import { criarServidorMcp } from './ferramentas.ts';
+import { join } from 'node:path';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { garantirNavegador } from './chrome.ts';
-import { conectarMotor } from './motor.ts';
 import { lerConfig, PASTA, tokenAdmin, tokenMcp } from './config.ts';
+import { iniciarControle } from './controle.ts';
+import { criarServidorMcp } from './ferramentas.ts';
+import type { Motor } from './gateway.ts';
+import { Gateway } from './gateway.ts';
 import { iniciarHttp, type ServidorHttp } from './http.ts';
 import { criarLog } from './log.ts';
-import { iniciarControle } from './controle.ts';
-import type { Motor } from './gateway.ts';
+import { conectarMotor } from './motor.ts';
 
 const cfg0 = lerConfig();
 // Transportes: sem flag = só stdio (como sempre). --http = só HTTP local. --http --stdio = os dois no mesmo processo.
@@ -22,7 +22,7 @@ const stderr = (m: string) => process.stderr.write(`[alice-browser] ${m}\n`);
 let parar: (() => void) | undefined;
 let motorPronto: Promise<Motor> | undefined;
 function motor(): Promise<Motor> {
-  return (motorPronto ??= (async () => {
+  motorPronto ??= (async () => {
     if (cfg0.modo === 'extensao') {
       const m = await conectarMotor({ modo: 'extensao', token: process.env.PLAYWRIGHT_MCP_EXTENSION_TOKEN });
       return m;
@@ -33,7 +33,8 @@ function motor(): Promise<Motor> {
   })().catch((e) => {
     motorPronto = undefined;
     throw e;
-  }));
+  });
+  return motorPronto;
 }
 const motorPreguicoso: Motor = { chamar: async (f, a) => (await motor()).chamar(f, a) };
 

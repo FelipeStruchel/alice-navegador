@@ -1,5 +1,6 @@
 // Roda no Node do Windows. Encaminha <bindHost>:<porta> -> 127.0.0.1:<porta> (loopback do Chrome).
 import net from 'node:net';
+
 const [bindHost, port] = [process.argv[2], Number(process.argv[3])];
 net
   .createServer((c) => {

@@ -1,6 +1,6 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decidir, nivelDe, campoSensivel } from './politica.ts';
+import { test } from 'node:test';
+import { campoSensivel, decidir, nivelDe } from './politica.ts';
 
 const cfg = { sites: { 'github.com': 'confirmar', 'exemplo.com': 'livre', 'docs.exemplo.com': 'leitura' } as const };
 

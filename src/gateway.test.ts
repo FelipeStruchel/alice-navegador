@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'node:test';
 import { Gateway, type Motor, type RespostaMotor } from './gateway.ts';
 
 const ok = (texto = ''): RespostaMotor => ({ texto, imagens: [], erro: false });
@@ -9,10 +9,10 @@ function fake(abas: { titulo: string; url: string }[], opc: { campo?: object; ap
   const chamadas: string[] = [];
   let atual = 0;
   const lista = () =>
-    '### Result\n' + abas.map((a, i) => `- ${i}: ${i === atual ? '(current) ' : ''}[${a.titulo}](${a.url})`).join('\n');
+    `### Result\n${abas.map((a, i) => `- ${i}: ${i === atual ? '(current) ' : ''}[${a.titulo}](${a.url})`).join('\n')}`;
   const motor: Motor = {
     async chamar(f, a: any) {
-      chamadas.push(f + (a.action ? ':' + a.action : ''));
+      chamadas.push(f + (a.action ? `:${a.action}` : ''));
       if (f === 'browser_tabs') {
         if (a.action === 'new') {
           abas.push({ titulo: '', url: 'about:blank' });

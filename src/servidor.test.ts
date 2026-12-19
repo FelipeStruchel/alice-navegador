@@ -1,9 +1,9 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -48,7 +48,7 @@ async function subirHttp(d: string, extra: Record<string, string> = {}) {
       if (m) ok(Number(m[1]));
     });
     p.once('exit', (c) => falha(new Error(`saiu (${c}): ${saida}`)));
-    setTimeout(() => falha(new Error('não subiu: ' + saida)), 15000);
+    setTimeout(() => falha(new Error(`não subiu: ${saida}`)), 15000);
   });
   return { p, url: new URL(`http://127.0.0.1:${porta}/mcp`) };
 }

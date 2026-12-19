@@ -1,11 +1,11 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { networkInterfaces } from 'node:os';
+import { test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { Gateway, type Motor } from './gateway.ts';
 import { criarServidorMcp } from './ferramentas.ts';
+import { Gateway, type Motor } from './gateway.ts';
 import { iniciarHttp } from './http.ts';
 
 const TOKEN = 'm'.repeat(64);
@@ -89,7 +89,7 @@ test('sem token, token errado ou token do controle: 401', async () => {
   const host = `127.0.0.1:${web.porta}`;
   try {
     assert.equal(await cru(web.porta, { host }, init), 401);
-    assert.equal(await cru(web.porta, { host, authorization: 'Bearer ' + 'x'.repeat(64) }, init), 401);
+    assert.equal(await cru(web.porta, { host, authorization: `Bearer ${'x'.repeat(64)}` }, init), 401);
     assert.equal(await cru(web.porta, { host, authorization: `Bearer ${ADMIN}` }, init), 401);
     assert.equal(await cru(web.porta, { host, authorization: `Bearer ${TOKEN}` }, init), 200);
   } finally {

@@ -1,6 +1,7 @@
 // Teste do motor: Playwright MCP -> Chrome via CDP (perfil da Alice). Uso: node teste/rodar.mjs <cdp-url>
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+
 const cdp = process.argv[2] ?? 'http://127.0.0.1:9333';
 const c = new Client({ name: 'teste-motor', version: '0' });
 await c.connect(

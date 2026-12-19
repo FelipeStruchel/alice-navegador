@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { ACOES, type ErroTipo, type NomeAcao } from './tipos.ts';
-import { campoSensivel, decidir, dominioDe, nivelDe, type ConfigSites } from './politica.ts';
 import { embrulhar } from './conteudo.ts';
+import { type ConfigSites, campoSensivel, decidir, dominioDe, nivelDe } from './politica.ts';
+import { ACOES, type ErroTipo, type NomeAcao } from './tipos.ts';
 
 export type RespostaMotor = { texto: string; imagens: { data: string; mimeType: string }[]; erro: boolean };
 export interface Motor {
@@ -395,7 +395,7 @@ export class Gateway {
     acao: NomeAcao,
     a: Record<string, any>,
     aba: Aba,
-    voltarOuRecarregar: boolean,
+    _voltarOuRecarregar: boolean,
   ): Promise<Resposta> {
     const m = this.o.motor;
     const lim = this.o.limiteTexto ?? 20000;

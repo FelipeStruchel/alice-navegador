@@ -1,5 +1,5 @@
-import http from 'node:http';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
+import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -28,7 +28,8 @@ const TOKEN_MINIMO = 32;
  * Pedidos de navegador (com Origin) e com Host diferente de 127.0.0.1/localhost são recusados (DNS rebinding).
  */
 export async function iniciarHttp(o: OpcoesHttp): Promise<ServidorHttp> {
-  if (o.token.length < TOKEN_MINIMO) throw new Error(`token do MCP HTTP precisa ter ao menos ${TOKEN_MINIMO} caracteres`);
+  if (o.token.length < TOKEN_MINIMO)
+    throw new Error(`token do MCP HTTP precisa ter ao menos ${TOKEN_MINIMO} caracteres`);
   if (o.tokenControle !== undefined && o.token === o.tokenControle) {
     throw new Error('o token do MCP HTTP não pode ser igual ao token do canal de controle');
   }
@@ -47,22 +48,32 @@ export async function iniciarHttp(o: OpcoesHttp): Promise<ServidorHttp> {
     return h === `127.0.0.1:${porta}` || h === `localhost:${porta}`;
   };
   const erro = (res: http.ServerResponse, codigo: number, mensagem: string) => {
-    res.writeHead(codigo, { 'content-type': 'application/json' })
+    res
+      .writeHead(codigo, { 'content-type': 'application/json' })
       .end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message: mensagem }, id: null }));
   };
-  const lerCorpo = (req: http.IncomingMessage) => new Promise<unknown>((ok, falha) => {
-    const partes: Buffer[] = []; let total = 0;
-    req.on('data', (p: Buffer) => {
-      total += p.length;
-      if (total > maxCorpo) { falha(Object.assign(new Error('corpo grande demais'), { codigo: 413 })); req.destroy(); return; }
-      partes.push(p);
+  const lerCorpo = (req: http.IncomingMessage) =>
+    new Promise<unknown>((ok, falha) => {
+      const partes: Buffer[] = [];
+      let total = 0;
+      req.on('data', (p: Buffer) => {
+        total += p.length;
+        if (total > maxCorpo) {
+          falha(Object.assign(new Error('corpo grande demais'), { codigo: 413 }));
+          req.destroy();
+          return;
+        }
+        partes.push(p);
+      });
+      req.on('end', () => {
+        try {
+          ok(total ? JSON.parse(Buffer.concat(partes).toString('utf8')) : undefined);
+        } catch {
+          falha(Object.assign(new Error('JSON inválido'), { codigo: 400 }));
+        }
+      });
+      req.on('error', falha);
     });
-    req.on('end', () => {
-      try { ok(total ? JSON.parse(Buffer.concat(partes).toString('utf8')) : undefined); }
-      catch { falha(Object.assign(new Error('JSON inválido'), { codigo: 400 })); }
-    });
-    req.on('error', falha);
-  });
 
   const srv = http.createServer(async (req, res) => {
     try {
@@ -85,9 +96,13 @@ export async function iniciarHttp(o: OpcoesHttp): Promise<ServidorHttp> {
         const servidor = o.criar();
         const transporte = new StreamableHTTPServerTransport({
           sessionIdGenerator: () => randomUUID(),
-          onsessioninitialized: (sid) => { sessoes.set(sid, { transporte, servidor }); },
+          onsessioninitialized: (sid) => {
+            sessoes.set(sid, { transporte, servidor });
+          },
         });
-        transporte.onclose = () => { if (transporte.sessionId) sessoes.delete(transporte.sessionId); };
+        transporte.onclose = () => {
+          if (transporte.sessionId) sessoes.delete(transporte.sessionId);
+        };
         await servidor.connect(transporte);
         return await transporte.handleRequest(req, res, corpo);
       }
@@ -103,7 +118,10 @@ export async function iniciarHttp(o: OpcoesHttp): Promise<ServidorHttp> {
     }
   });
 
-  await new Promise<void>((ok, falha) => { srv.once('error', falha); srv.listen(o.porta, '127.0.0.1', () => ok()); });
+  await new Promise<void>((ok, falha) => {
+    srv.once('error', falha);
+    srv.listen(o.porta, '127.0.0.1', () => ok());
+  });
   porta = (srv.address() as AddressInfo).port;
   return {
     porta,

@@ -1,5 +1,5 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { test } from 'node:test';
 import { embrulhar } from './conteudo.ts';
 
 test('embrulha com origem e a página não consegue fechar o embrulho', () => {

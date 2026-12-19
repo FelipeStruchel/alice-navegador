@@ -6,6 +6,7 @@ Configuração testada: Chrome 158 do Windows lançado com perfil próprio da Al
 com relay de porta (ponte/relay-windows.mjs no Node do Windows + socat no WSL).
 
 Passou:
+
 - 25 ferramentas expostas; `browser_tabs` lista, cria e seleciona abas.
 - Abrir aba nova, navegar, alternar entre 3 abas: ok.
 - `browser_snapshot` devolve árvore de acessibilidade com refs (`e13`); `browser_click` por ref
@@ -13,6 +14,7 @@ Passou:
 - Nesta versão o parâmetro do clique é `target` (não `ref`).
 
 Não testado ainda (precisa do Felipe):
+
 - Modo extensão (anexar ao Chrome normal dele, com Allow): a pergunta do doc sobre abas novas
   continua aberta para esse caminho. A documentação diz que abre abas próprias num grupo da sessão.
 - Segundo modelo (só Claude via script MCP foi exercitado; o contrato é MCP puro).
@@ -23,6 +25,7 @@ abas. O motor da Alice no modo lançado é Playwright MCP por CDP. A decisão Pl
 importa para o modo "anexar ao Chrome dele".
 
 ## Teste ponta a ponta do gateway (19/12/2026)
+
 `teste/e2e.mjs` com o Chrome fechado: o gateway lançou o Chrome com o perfil da Alice, abriu aba em example.com
 (`confirmar`), snapshot só interativos, clique virou `needs_confirmation`, o núcleo confirmou pelo canal de controle
 (com token; sem token dá 401) e o clique seguiu. `tab_open` em app.nubank.com.br foi negado como `site_bloqueado`.

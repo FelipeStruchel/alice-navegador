@@ -1,0 +1,25 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": { "includes": ["**", "!package-lock.json"] },
+  "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
+  "javascript": { "formatter": { "quoteStyle": "single", "semicolons": "always" } },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      // O gateway conversa com JSON sem tipo do Playwright MCP e do SDK do MCP. Fica como aviso
+      // (aparece no PR, não reprova) até esses pontos ganharem tipos próprios.
+      "suspicious": { "noExplicitAny": "warn" },
+      "style": { "noNonNullAssertion": "warn" }
+    }
+  },
+  "overrides": [
+    {
+      // Nos testes, any e ! são o jeito direto de inspecionar respostas que o teste mesmo monta.
+      "includes": ["**/*.test.ts", "teste/**"],
+      "linter": { "rules": { "suspicious": { "noExplicitAny": "off" }, "style": { "noNonNullAssertion": "off" } } }
+    }
+  ],
+  "assist": { "enabled": true, "actions": { "source": { "organizeImports": "on" } } }
+}

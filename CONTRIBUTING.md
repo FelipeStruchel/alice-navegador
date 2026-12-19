@@ -30,3 +30,14 @@ PR:
 ```bash
 npx --yes -p @commitlint/cli@21.3.0 -p @commitlint/config-conventional@21.3.0 commitlint --from origin/main --to HEAD
 ```
+
+## Lint e formatação
+
+O [Biome](https://biomejs.dev/) confere o código e a formatação. Antes de abrir o PR:
+
+```bash
+npm run lint:fix
+```
+
+`any` e `!` aparecem como aviso no código (não reprovam o PR) e são liberados nos testes; o
+motivo está em `biome.jsonc`.

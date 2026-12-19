@@ -66,8 +66,33 @@ só pede; confirmar é só do núcleo. Mande `X-Quem: app-pc` ou `app-celular` p
 - `valores`: o que será digitado ou escolhido (`type`, `fill_form`, `select_option`, `press_key`), cortado
   em 200 caracteres. Nunca é senha, cartão ou código: esses campos são recusados antes.
 - `handoff` (só em `hand_off`): `login`, `senha`, `2fa`, `captcha`, `pagamento` ou `outro`.
+- `campos` e `enviar` (só em `hand_off` de `login`, `senha` ou `2fa`, quando o navegador acha o formulário):
+  `[{"chave": "usuario", "numero": 1, "rotulo": "E-mail"}, {"chave": "senha", "numero": 2, "rotulo": "Senha"}]`
+  e `{"numero": 3, "rotulo": "Continuar"}`. Os números são os mesmos dos selos na foto da aba.
 - `vence`: só confirmações vencem (`confirmacaoMin` no config, padrão 10 minutos). Passos seus esperam.
 - Título, URL e elemento vêm da página: no app, mostre como texto, nunca como HTML.
+
+## Login pelo app
+
+Num passo de login com `campos`, o app mostra um formulário com esses campos e a frase "Sua senha vai para
+<dominio>". O que você digita vai cifrado do app ao nó do PC, e do núcleo para `POST /preencher/{id}`. O
+núcleo não grava esse corpo em lugar nenhum (log, SQLite, memória, conversa).
+
+O gateway, nesta ordem:
+
+1. Confere se a aba ainda está no **mesmo domínio** do pedido e em `https`. Se não estiver, não preenche nada,
+   cancela o pedido (`resolvido` com `desfecho: cancelado`, `motivo: dominio_mudou`, `dominioAtual`) e responde
+   409 `dominio_mudou`. É a proteção contra página que imita o site.
+2. Confere os campos marcados: a senha só vai para um campo `type=password`. Se a página mudou, 409
+   `campos_mudaram` e o pedido continua (você pode digitar na janela).
+3. Preenche só os campos marcados e, se `enviar` não for `false`, clica no botão marcado. O motor roda com
+   `--codegen none`, para não repetir o que foi digitado, e a resposta dele nunca é repassada.
+4. Se o site pedir mais um passo (senha depois do e-mail, código depois da senha), abre um pedido novo e
+   responde `{"status": "ok", "desfecho": "proximo_passo", "proximo": <pedido>}`. Se não, `"entrou"` e o site
+   vai para a lista de logins.
+
+Por 15 minutos, o que você digitou é trocado por `••••` em tudo o que volta ao modelo (texto, snapshot, título,
+erro), caso o site repita na tela. Fica só na memória do processo; nunca em disco.
 
 ## Eventos
 

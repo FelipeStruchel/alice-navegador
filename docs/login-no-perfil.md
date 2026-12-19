@@ -6,7 +6,12 @@ digita ou guarda senha.
 
 ## Como
 
-Pela linha de comando (enquanto as telas do app não chegam):
+Pelo app (PC ou celular), basta o PC estar ligado: o navegador acha os campos de login na página, numera
+cada um na foto da aba e você digita no app. O valor vai direto para a página e nunca passa pelo modelo.
+O caminho completo, com a checagem de domínio e o código de verificação, está em
+[`confirmacao-pelo-app.md`](confirmacao-pelo-app.md#login-pelo-app).
+
+Pela linha de comando:
 
 ```bash
 node src/cli.ts entrar github.com

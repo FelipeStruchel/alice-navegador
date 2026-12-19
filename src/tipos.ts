@@ -17,6 +17,7 @@ export const ACOES = {
   wait_for: 'leitura',
   handle_dialog: 'escrita',
   hand_off: 'controle',
+  aguardar: 'controle',
 } as const satisfies Record<string, Classe>;
 export type NomeAcao = keyof typeof ACOES;
 
@@ -30,5 +31,11 @@ export type ErroTipo =
   | 'ref_velho'
   | 'aba_nao_permitida'
   | 'confirmacao_negada'
+  | 'confirmacao_vencida'
+  | 'pedido_desconhecido'
   | 'navegador_indisponivel'
   | 'somente_leitura_rotina';
+
+/** Por que a Alice devolveu um passo ao Felipe. `login` grava o site na lista de logins do perfil dela. */
+export const TIPOS_HANDOFF = ['login', 'senha', '2fa', 'captcha', 'pagamento', 'outro'] as const;
+export type TipoHandoff = (typeof TIPOS_HANDOFF)[number];

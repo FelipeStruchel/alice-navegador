@@ -28,7 +28,7 @@ test('stdio continua sendo o padrão', async () => {
     await c.connect(
       new StdioClientTransport({ command: process.execPath, args: ['src/servidor.ts'], env: env(d), stderr: 'ignore' }),
     );
-    assert.equal((await c.listTools()).tools.length, 15);
+    assert.equal((await c.listTools()).tools.length, 16);
   } finally {
     await c.close();
     rmSync(d, { recursive: true, force: true });
@@ -53,7 +53,7 @@ async function subirHttp(d: string, extra: Record<string, string> = {}) {
   return { p, url: new URL(`http://127.0.0.1:${porta}/mcp`) };
 }
 
-test('--http: gera mcp.token 0600 separado do admin.token e serve as 15 ações', async () => {
+test('--http: gera mcp.token 0600 separado do admin.token e serve as 16 ações', async () => {
   const d = pastaTemp();
   const { p, url } = await subirHttp(d);
   try {
@@ -69,7 +69,7 @@ test('--http: gera mcp.token 0600 separado do admin.token e serve as 15 ações'
     await c.connect(
       new StreamableHTTPClientTransport(url, { requestInit: { headers: { authorization: `Bearer ${mcp}` } } }),
     );
-    assert.equal((await c.listTools()).tools.length, 15);
+    assert.equal((await c.listTools()).tools.length, 16);
     await c.close();
   } finally {
     p.kill('SIGTERM');
@@ -86,7 +86,7 @@ test('--http: ALICE_NAV_MCP_TOKEN tem preferência sobre o arquivo', async () =>
     await c.connect(
       new StreamableHTTPClientTransport(url, { requestInit: { headers: { authorization: `Bearer ${tok}` } } }),
     );
-    assert.equal((await c.listTools()).tools.length, 15);
+    assert.equal((await c.listTools()).tools.length, 16);
     await c.close();
   } finally {
     p.kill('SIGTERM');

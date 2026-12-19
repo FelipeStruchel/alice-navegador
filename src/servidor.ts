@@ -2,14 +2,15 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { garantirNavegador } from './chrome.ts';
-import { lerConfig, PASTA, tokenAdmin, tokenMcp } from './config.ts';
+import { lerConfig, PASTA, tokenAdmin, tokenExtensao, tokenMcp } from './config.ts';
 import { iniciarControle } from './controle.ts';
 import { criarServidorMcp } from './ferramentas.ts';
 import type { Motor } from './gateway.ts';
 import { Gateway } from './gateway.ts';
 import { iniciarHttp, type ServidorHttp } from './http.ts';
 import { criarLog } from './log.ts';
-import { conectarMotor } from './motor.ts';
+import { Logins } from './logins.ts';
+import { conectarMotor, type MotorConectado } from './motor.ts';
 
 const cfg0 = lerConfig();
 // Transportes: sem flag = só stdio (como sempre). --http = só HTTP local. --http --stdio = os dois no mesmo processo.
@@ -19,35 +20,86 @@ const usarStdio = !usarHttp || argv.includes('--stdio');
 const stderr = (m: string) => process.stderr.write(`[alice-browser] ${m}\n`);
 
 // O motor sobe sob demanda, na primeira ação: o plugin só pesa quando a tarefa precisa do navegador.
+// Se ele cair (Chrome fechado, extensão desconectada), a próxima ação sobe de novo, com abas e pedidos zerados.
 let parar: (() => void) | undefined;
 let motorPronto: Promise<Motor> | undefined;
+let motorAtual: MotorConectado | undefined;
+let anunciado = false;
+const logins = new Logins(join(PASTA, 'logins.json'));
+const NAVEGADOR_FORA =
+  /browser has been closed|Browser closed|browser.{0,40}disconnected|ECONNREFUSED|did not connect|Extension not found/i;
+
+const g = new Gateway({
+  motor: {
+    async chamar(f, a) {
+      const r = await (await motor()).chamar(f, a);
+      if (r.erro && NAVEGADOR_FORA.test(r.texto)) {
+        caiu('o navegador fechou ou desconectou');
+        throw new Error(`navegador_indisponivel: ${r.texto.slice(0, 300)}`);
+      }
+      if (!anunciado) {
+        anunciado = true; // primeira resposta do Chrome nesta conexão (no modo extensão, depois da aprovação)
+        g.emitir({ tipo: 'navegador', estado: 'conectado' });
+      }
+      return r;
+    },
+  },
+  config: lerConfig,
+  // CDP: o perfil é só da Alice, toda aba é dela. Extensão: o Playwright só enxerga o grupo "Alice"
+  // (abas que o Felipe escolheu na página de aprovação e as que ela abrir), nunca o resto do Chrome dele.
+  abasIniciaisSaoDela: true,
+  rotina: cfg0.rotina,
+  confirmacaoMin: cfg0.confirmacaoMin,
+  aoLogin: (d) => logins.registrar(d),
+  log: criarLog(join(PASTA, 'logs', 'acoes.jsonl')),
+});
+
+function caiu(motivo: string) {
+  motorPronto = undefined;
+  const velho = motorAtual;
+  motorAtual = undefined;
+  anunciado = false;
+  velho?.fechar().catch(() => {});
+  parar?.();
+  parar = undefined;
+  g.reiniciar(motivo);
+  g.emitir({ tipo: 'navegador', estado: 'desconectado', motivo });
+  stderr(`motor caiu: ${motivo}`);
+}
+
 function motor(): Promise<Motor> {
   motorPronto ??= (async () => {
-    if (cfg0.modo === 'extensao') {
-      const m = await conectarMotor({ modo: 'extensao', token: process.env.PLAYWRIGHT_MCP_EXTENSION_TOKEN });
-      return m;
+    const cfg = lerConfig();
+    let m: MotorConectado;
+    if (cfg.modo === 'extensao') {
+      const token = tokenExtensao();
+      if (!token) {
+        g.emitir({
+          tipo: 'navegador',
+          estado: 'conectando',
+          motivo: 'Aprove a conexão da Alice na página da extensão, no seu Chrome.',
+        });
+      }
+      m = await conectarMotor(
+        { modo: 'extensao', token, extensao: cfg.extensao, emWsl: !!process.env.WSL_DISTRO_NAME },
+        () => caiu('o navegador desconectou'),
+      );
+    } else {
+      const nav = await garantirNavegador({ porta: cfg.porta, perfil: cfg.perfil, logar: stderr });
+      parar = nav.parar;
+      m = await conectarMotor({ modo: 'cdp', cdp: nav.cdp }, () => caiu('o Chrome da Alice fechou'));
     }
-    const nav = await garantirNavegador({ porta: cfg0.porta, perfil: cfg0.perfil, logar: stderr });
-    parar = nav.parar;
-    return conectarMotor({ modo: 'cdp', cdp: nav.cdp });
+    motorAtual = m;
+    return m;
   })().catch((e) => {
     motorPronto = undefined;
     throw e;
   });
   return motorPronto;
 }
-const motorPreguicoso: Motor = { chamar: async (f, a) => (await motor()).chamar(f, a) };
-
-const g = new Gateway({
-  motor: motorPreguicoso,
-  config: lerConfig,
-  abasIniciaisSaoDela: cfg0.modo === 'cdp',
-  rotina: cfg0.rotina,
-  log: criarLog(join(PASTA, 'logs', 'acoes.jsonl')),
-});
 
 const admin = tokenAdmin();
-const ctl = await iniciarControle(g, cfg0.controle, admin);
+const ctl = await iniciarControle(g, cfg0.controle, admin, { logins, modo: () => lerConfig().modo });
 const portaCtl = (ctl.address() as AddressInfo).port;
 stderr(`controle em 127.0.0.1:${portaCtl}; log em ${join(PASTA, 'logs', 'acoes.jsonl')}`);
 

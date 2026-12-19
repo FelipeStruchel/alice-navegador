@@ -69,12 +69,12 @@ const init = JSON.stringify({
   params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'x', version: '0' } },
 });
 
-test('com o token do MCP: lista as 15 ações e chama tabs_list', async () => {
+test('com o token do MCP: lista as 16 ações e chama tabs_list', async () => {
   const { web, url } = await subir();
   try {
     const c = await cliente(url);
     const nomes = (await c.listTools()).tools.map((t) => t.name);
-    assert.equal(nomes.length, 15);
+    assert.equal(nomes.length, 16);
     assert.ok(!nomes.some((n) => /confirm|negar|parar|pendente|devolv/i.test(n)), 'nada de controle exposto ao modelo');
     const r: any = await c.callTool({ name: 'tabs_list', arguments: {} });
     assert.equal(JSON.parse(r.content[0].text).status, 'ok');

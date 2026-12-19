@@ -31,7 +31,7 @@ Resultado vai para docs/resultado-teste.md.
   Este código roda no WSL2 com rede NAT.
 - O remote debugging ligado pelo Felipe faz o Chrome escutar em `127.0.0.1:9222` **no Windows**.
   `/json/version` responde 404 (é o modo novo, só WebSocket, com diálogo de Allow a cada conexão).
-- Do WSL, `127.0.0.1:9222` e `172.22.80.1:9222` **não alcançam** o Chrome do Windows (escuta só em loopback do Windows).
+- Do WSL, `127.0.0.1:9222` e `<ip do Windows no WSL>:9222` **não alcançam** o Chrome do Windows (escuta só em loopback do Windows).
   Opções: `networkingMode=mirrored` no `.wslconfig`, ou rodar o gateway como processo do Windows.
 - Lançar o Chrome do Windows a partir do WSL funciona (testado com `Start-Process` via `powershell.exe`,
   perfil temporário e `--remote-debugging-port=9333`: subiu e respondeu `/json/version`; encerrado e apagado depois).

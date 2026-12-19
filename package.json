@@ -1,8 +1,7 @@
 {
   "name": "alice-navegador",
   "version": "1.0.0",
-  "description": "Ferramenta de navegador da Alice (gateway MCP \"Alice Browser\"). Independente da Alice; é plugada depois pelo contrato de plugins MCP.",
-  "main": "index.js",
+  "description": "Gateway MCP de navegador para agentes de IA, agnóstico ao modelo, com política de segurança fora do modelo.",
   "directories": {
     "doc": "docs"
   },
@@ -14,9 +13,17 @@
     "type": "git",
     "url": "git+https://github.com/FelipeStruchel/alice-navegador.git"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "keywords": [
+    "mcp",
+    "playwright",
+    "chrome",
+    "agente",
+    "ia",
+    "seguranca",
+    "browser-automation"
+  ],
+  "author": "Felipe Struchel",
+  "license": "MIT",
   "type": "module",
   "bugs": {
     "url": "https://github.com/FelipeStruchel/alice-navegador/issues"
@@ -30,5 +37,8 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "typescript": "^7.1.2"
+  },
+  "engines": {
+    "node": ">=22.18"
   }
 }

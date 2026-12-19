@@ -1,7 +1,7 @@
 import { ACOES, type Decisao, type Nivel, type NomeAcao } from './tipos.ts';
 
 // Domínios que começam bloqueados: bancos, corretoras, carteiras, gerenciadores de senha.
-const BLOQUEADOS_PADRAO = [
+export const BLOQUEADOS_PADRAO = [
   'nubank.com.br',
   'itau.com.br',
   'bradesco.com.br',
@@ -103,4 +103,9 @@ export function campoSensivel(a: AtributosCampo): string | null {
   if (ac === 'one-time-code' || RE_CODIGO.test([a.nome, a.id, a.rotulo].join(' ')))
     return 'campo de código de verificação';
   return null;
+}
+
+/** Bancos, corretoras, carteiras e cofres de senha ficam bloqueados: nem a lista do Felipe libera pelo app. */
+export function sempreBloqueado(dominio: string): boolean {
+  return BLOQUEADOS_PADRAO.some((p) => casa(dominio, p));
 }

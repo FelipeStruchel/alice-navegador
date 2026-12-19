@@ -2,7 +2,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { garantirNavegador } from './chrome.ts';
-import { lerConfig, PASTA, tokenAdmin, tokenExtensao, tokenMcp } from './config.ts';
+import { lerConfig, mudarConfig, PASTA, tokenAdmin, tokenExtensao, tokenMcp } from './config.ts';
 import { iniciarControle } from './controle.ts';
 import { criarServidorMcp } from './ferramentas.ts';
 import type { Motor } from './gateway.ts';
@@ -11,6 +11,7 @@ import { iniciarHttp, type ServidorHttp } from './http.ts';
 import { criarLog } from './log.ts';
 import { Logins } from './logins.ts';
 import { conectarMotor, type MotorConectado } from './motor.ts';
+import { BLOQUEADOS_PADRAO, sempreBloqueado } from './politica.ts';
 
 const cfg0 = lerConfig();
 // Transportes: sem flag = só stdio (como sempre). --http = só HTTP local. --http --stdio = os dois no mesmo processo.
@@ -99,7 +100,30 @@ function motor(): Promise<Motor> {
 }
 
 const admin = tokenAdmin();
-const ctl = await iniciarControle(g, cfg0.controle, admin, { logins, modo: () => lerConfig().modo });
+/** O que o painel do app mostra: nunca portas, caminhos ou tokens. */
+function configPublica() {
+  const c = lerConfig();
+  return {
+    modo: c.modo,
+    sites: c.sites,
+    sempreBloqueados: BLOQUEADOS_PADRAO.length,
+    extensao: { perfil: c.extensao.perfil ?? 'Default', cor: c.extensao.cor, comToken: !!tokenExtensao() },
+  };
+}
+const ctl = await iniciarControle(g, cfg0.controle, admin, {
+  logins,
+  modo: () => lerConfig().modo,
+  config: {
+    ler: configPublica,
+    mudar: (m) => {
+      const antes = lerConfig().modo;
+      const r = mudarConfig(m ?? {}, sempreBloqueado);
+      // trocou de modo: derruba o motor; a próxima ação sobe no modo novo
+      if ('ok' in r && lerConfig().modo !== antes && motorPronto) caiu(`modo trocado para ${lerConfig().modo}`);
+      return r;
+    },
+  },
+});
 const portaCtl = (ctl.address() as AddressInfo).port;
 stderr(`controle em 127.0.0.1:${portaCtl}; log em ${join(PASTA, 'logs', 'acoes.jsonl')}`);
 

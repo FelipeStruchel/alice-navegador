@@ -75,6 +75,7 @@ test('botão de compra pede confirmação mesmo em site livre; só o núcleo con
   const r: any = await g.acao('click', { aba: 't1', ref: 'e3' });
   assert.equal(r.status, 'needs_confirmation');
   assert.match(r.elemento, /Comprar agora/);
+  assert.equal(g.listarPendentes()[0]!.sensivel, true, 'comprar: no celular pede a digital');
   assert.ok(!chamadas.includes('browser_click'));
   const f = await g.confirmarPendente(r.id, 'nucleo');
   assert.equal((f as any).status, 'ok');
@@ -176,7 +177,11 @@ test('pedido traz o que o app precisa mostrar, avisa os ouvintes e aguardar devo
   assert.match(p!.efeito, /Digitar em textbox "E-mail"/);
   assert.ok(p!.vence && Date.parse(p!.vence) > Date.parse(p!.criado));
   assert.equal(p!.temImagem, true);
+  assert.equal(p!.sensivel, false);
   assert.equal(g.imagemDoPedido(r.id)?.mimeType, 'image/jpeg');
+  // a foto sai com o alvo em amarelo: contorno antes, tirado logo depois
+  const iFoto = chamadas.indexOf('browser_take_screenshot');
+  assert.deepEqual([chamadas[iFoto - 1], chamadas[iFoto + 1]], ['browser_evaluate', 'browser_evaluate']);
   assert.equal(eventos[0].tipo, 'pedido');
 
   // o modelo espera; ainda sem resposta, a espera curta volta "aguardando"

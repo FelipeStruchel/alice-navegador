@@ -36,6 +36,7 @@ só pede; confirmar é só do núcleo. Mande `X-Quem: app-pc` ou `app-celular` p
 | `POST /confirmar/{id}`         | Faz a ação. Antes, confere se a aba ainda está no mesmo domínio; se mudou, cancela. Devolve o resultado.      |
 | `POST /negar/{id}`             | Recusa a confirmação, ou cancela um passo seu. Nada é feito.                                                  |
 | `POST /devolvido/{id}`         | Você terminou o passo (login, 2FA, CAPTCHA...). Se era login, o site entra na lista de logins.                |
+| `POST /janela/{id}`            | "Prefiro digitar na janela": traz a aba para a frente e devolve o login sozinho quando o formulário some.     |
 | `POST /entrar`                 | `{"url": "github.com"}`: abre o site numa aba da Alice e cria um passo de login.                              |
 | `GET /logins`                  | Sites em que você entrou no perfil da Alice (só domínio e datas).                                             |
 | `GET /estado`                  | `{parado, modo, pendentes}`.                                                                                  |
@@ -69,6 +70,9 @@ só pede; confirmar é só do núcleo. Mande `X-Quem: app-pc` ou `app-celular` p
 - `campos` e `enviar` (só em `hand_off` de `login`, `senha` ou `2fa`, quando o navegador acha o formulário):
   `[{"chave": "usuario", "numero": 1, "rotulo": "E-mail"}, {"chave": "senha", "numero": 2, "rotulo": "Senha"}]`
   e `{"numero": 3, "rotulo": "Continuar"}`. Os números são os mesmos dos selos na foto da aba.
+- `sensivel` (só em `confirmacao`): enviar, comprar, postar, excluir, tecla ou diálogo. No celular, o sim pede
+  a digital.
+- A foto de uma confirmação sai com o alvo contornado em amarelo (o contorno some da página logo depois).
 - `vence`: só confirmações vencem (`confirmacaoMin` no config, padrão 10 minutos). Passos seus esperam.
 - Título, URL e elemento vêm da página: no app, mostre como texto, nunca como HTML.
 

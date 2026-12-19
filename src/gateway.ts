@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { embrulhar } from './conteudo.ts';
-import { type ConfigSites, campoSensivel, decidir, dominioDe, nivelDe } from './politica.ts';
+import { acaoSensivel, type ConfigSites, campoSensivel, decidir, dominioDe, nivelDe } from './politica.ts';
 import { ACOES, type ErroTipo, type NomeAcao, TIPOS_HANDOFF, type TipoHandoff } from './tipos.ts';
 
 export type RespostaMotor = { texto: string; imagens: { data: string; mimeType: string }[]; erro: boolean };
@@ -66,6 +66,8 @@ export type Pedido = {
   criado: string;
   /** Só confirmações vencem; um hand-off espera o Felipe o tempo que for. */
   vence?: string;
+  /** Enviar, comprar, postar ou excluir: no celular, o sim pede a digital. */
+  sensivel?: boolean;
   temImagem: boolean;
 };
 
@@ -126,6 +128,7 @@ export class Gateway {
   /** O que o Felipe digitou num login, só em memória e por pouco tempo, para nunca voltar ao modelo. */
   private segredos: { valor: string; ate: number }[] = [];
   private pedidos = new Map<string, Pedido>();
+  private vigias = new Map<string, ReturnType<typeof setInterval>>();
   private imagens = new Map<string, { data: string; mimeType: string }>();
   private esperas = new Map<string, Espera>();
   private ouvintes = new Set<(e: Evento) => void>();
@@ -213,6 +216,43 @@ export class Gateway {
     });
     return true;
   }
+  /**
+   * "Prefiro digitar na janela": traz a aba para a frente e fica olhando, a cada poucos segundos, se o
+   * formulário de login sumiu. Sumiu = o Felipe entrou pela janela, e o pedido sai da fila sozinho.
+   */
+  async vigiarJanela(id: string, quem = 'janela', intervaloMs = 4000, limiteMs = 30 * 60_000) {
+    const h = this.handoffs.get(id);
+    if (!h || !TIPOS_PREENCHIVEIS.has(h.pedido.handoff ?? 'outro')) return false;
+    const aba = this.abas.find((a) => a.id === h.aba);
+    if (!aba) return false;
+    await this.selecionar(aba).catch(() => {});
+    if (this.vigias.has(id)) return true;
+    const fim = Date.now() + limiteMs;
+    let olhando = false;
+    const t = setInterval(async () => {
+      if (!this.handoffs.has(id) || Date.now() > fim) {
+        clearInterval(t);
+        this.vigias.delete(id);
+        return;
+      }
+      if (olhando || this.parado) return;
+      olhando = true;
+      try {
+        const atual = this.abas.find((a) => a.id === h.aba);
+        if (atual && !(await this.temLogin(atual)) && this.handoffs.has(id)) {
+          clearInterval(t);
+          this.vigias.delete(id);
+          this.devolverHandoff(id, quem);
+        }
+      } finally {
+        olhando = false;
+      }
+    }, intervaloMs);
+    t.unref();
+    this.vigias.set(id, t);
+    return true;
+  }
+
   async confirmarPendente(id: string, quem: string): Promise<Resposta> {
     const p = this.pendentes.get(id);
     if (!p) return { status: 'erro', erro: 'confirmacao_negada', mensagem: 'Pedido inexistente ou expirado.' };
@@ -347,9 +387,10 @@ export class Gateway {
     base: Omit<Pedido, 'id' | 'aba' | 'dominio' | 'url' | 'titulo' | 'criado' | 'temImagem'>,
     id: string,
     dominio = dominioDe(aba.url),
+    alvo?: string,
   ): Promise<Pedido> {
     const agora = Date.now();
-    const img = await this.fotografar(aba);
+    const img = await this.fotografar(aba, alvo);
     if (img) this.imagens.set(id, img);
     const pedido: Pedido = {
       id,
@@ -376,10 +417,19 @@ export class Gateway {
   }
 
   /** Foto da aba para o Felipe ver no app o que vai ser feito. Melhor esforço: sem foto, segue sem. */
-  private async fotografar(aba: Aba) {
+  private async fotografar(aba: Aba, alvo?: string) {
     try {
       await this.selecionar(aba);
+      // Em amarelo, onde a Alice vai mexer: contorno só para a foto, tirado logo depois.
+      const marcou =
+        !!alvo &&
+        !(
+          await this.o.motor
+            .chamar('browser_evaluate', { target: alvo, function: SCRIPT_DESTACAR })
+            .catch(() => ({ erro: true }))
+        ).erro;
       const r = await this.o.motor.chamar('browser_take_screenshot', { type: 'jpeg' });
+      if (marcou) await this.o.motor.chamar('browser_evaluate', { function: SCRIPT_TIRAR_DESTAQUE }).catch(() => {});
       return r.erro ? undefined : r.imagens[0];
     } catch {
       return undefined;
@@ -727,8 +777,11 @@ export class Gateway {
           efeito,
           motivo: precisaConfirmar,
           ...(valoresDe(acao, args) ? { valores: valoresDe(acao, args) } : {}),
+          sensivel: acaoSensivel(acao, elemento),
         },
         id,
+        undefined,
+        acao === 'fill_form' ? args.campos?.[0]?.ref : args.ref,
       );
       this.pendentes.set(id, {
         id,
@@ -1114,6 +1167,22 @@ export function scriptAcharLogin(marca: string): string {
   return JSON.stringify({ campos, enviar });
 }`;
 }
+
+/** Contorno amarelo por cima do alvo, numa caixa à parte (não mexe no estilo do elemento). */
+const SCRIPT_DESTACAR = `(el) => {
+  const r = el.getBoundingClientRect();
+  const c = document.createElement('div');
+  c.setAttribute('data-alice-destaque', '');
+  c.style.cssText = 'position:absolute;pointer-events:none;z-index:2147483647;border:3px solid #F2B544;border-radius:6px;box-sizing:border-box';
+  c.style.left = r.left + window.scrollX - 6 + 'px';
+  c.style.top = r.top + window.scrollY - 6 + 'px';
+  c.style.width = r.width + 12 + 'px';
+  c.style.height = r.height + 12 + 'px';
+  document.body.appendChild(c);
+  return 'ok';
+}`;
+const SCRIPT_TIRAR_DESTAQUE =
+  "() => { document.querySelectorAll('[data-alice-destaque]').forEach((e) => e.remove()); return 'ok'; }";
 
 export function scriptTirarSelos(marca: string): string {
   if (!/^[0-9a-f]+$/.test(marca)) throw new Error('marca inválida');

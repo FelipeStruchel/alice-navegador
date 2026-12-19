@@ -23,7 +23,7 @@
     "browser-automation"
   ],
   "author": "Felipe Struchel",
-  "license": "MIT",
+  "license": "UNLICENSED",
   "type": "module",
   "bugs": {
     "url": "https://github.com/FelipeStruchel/alice-navegador/issues"

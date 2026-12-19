@@ -79,7 +79,7 @@ export class Gateway {
   private async executar(acao: NomeAcao, args: Record<string, any>, abaId: string | undefined, confirmado: boolean): Promise<Resposta> {
     await this.sincronizar();
     if (acao === 'tabs_list') {
-      return { status: 'ok', abas: this.abas.filter((a) => a.propria).map((a) => ({ id: a.id, titulo: embrulhar(a.titulo, dominioDe(a.url), 300), url: a.url, dominio: dominioDe(a.url) })) };
+      return { status: 'ok', abas: this.abas.filter((a) => a.propria).map((a) => ({ id: a.id, titulo: a.titulo ? embrulhar(a.titulo, dominioDe(a.url), 300) : '', url: a.url, dominio: dominioDe(a.url) })) };
     }
     if (acao === 'tab_open') return this.abrirAba(args.url);
     if (acao === 'hand_off') {

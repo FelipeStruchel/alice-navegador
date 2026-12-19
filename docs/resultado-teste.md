@@ -21,3 +21,8 @@ Não testado ainda (precisa do Felipe):
 Conclusão parcial: o caminho "Chrome com perfil da Alice + porta de debug" funciona e dá controle total de
 abas. O motor da Alice no modo lançado é Playwright MCP por CDP. A decisão Playwright MCP x Browser MCP só
 importa para o modo "anexar ao Chrome dele".
+
+## Teste ponta a ponta do gateway (19/12/2026)
+`teste/e2e.mjs` com o Chrome fechado: o gateway lançou o Chrome com o perfil da Alice, abriu aba em example.com
+(`confirmar`), snapshot só interativos, clique virou `needs_confirmation`, o núcleo confirmou pelo canal de controle
+(com token; sem token dá 401) e o clique seguiu. `tab_open` em app.nubank.com.br foi negado como `site_bloqueado`.

@@ -7,7 +7,9 @@
   },
   "scripts": {
     "test": "node --test 'src/**/*.test.ts'",
-    "start": "node src/servidor.ts"
+    "start": "node src/servidor.ts",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write ."
   },
   "repository": {
     "type": "git",
@@ -35,6 +37,7 @@
   },
   "private": "true",
   "devDependencies": {
+    "@biomejs/biome": "2.6.11",
     "@types/node": "^26.6.12",
     "typescript": "^7.1.2"
   },

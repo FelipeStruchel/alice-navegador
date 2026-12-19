@@ -1,6 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { prepararPerfil } from './perfil.ts';
 
 export type OpcoesChrome = {
   porta: number;
@@ -81,6 +82,7 @@ export async function garantirNavegador(o: OpcoesChrome): Promise<Navegador> {
     const enc = await abrirEncaminhador(o.porta, winIp);
     limpar.push(() => enc.close());
   } else if (!(await cdpVivo(o.porta))) {
+    semSenhaSalva(o.perfil, log);
     const p = spawn(
       o.chromeExe ?? 'google-chrome',
       [
@@ -103,8 +105,16 @@ export async function garantirNavegador(o: OpcoesChrome): Promise<Navegador> {
   throw new Error('navegador_indisponivel: o Chrome da Alice não respondeu na porta de debug');
 }
 
+/** O perfil da Alice nunca guarda senha: ajusta as preferências antes de cada abertura. */
+function semSenhaSalva(perfil: string, log: (m: string) => void) {
+  const pasta = emWsl ? execFileSync('wslpath', ['-u', perfil], { encoding: 'utf8' }).trim() : perfil;
+  const r = prepararPerfil(pasta);
+  if (r === 'ilegivel') log('Preferences do perfil da Alice ilegível: não consegui desligar o salvamento de senha');
+}
+
 async function lancarWindows(o: OpcoesChrome, log: (m: string) => void) {
   log(`Chrome fechado: lançando com perfil ${o.perfil} e porta ${o.porta}`);
+  semSenhaSalva(o.perfil, log);
   const args = [
     `--user-data-dir=${o.perfil}`,
     `--remote-debugging-port=${o.porta}`,

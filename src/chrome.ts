@@ -10,7 +10,7 @@ export type OpcoesChrome = {
   logar?: (msg: string) => void;
 };
 
-const noWsl = !!process.env.WSL_DISTRO_NAME;
+const emWsl = !!process.env.WSL_DISTRO_NAME;
 const CHROME_WIN = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -54,7 +54,7 @@ export async function garantirNavegador(o: OpcoesChrome): Promise<Navegador> {
   const limpar: Array<() => void> = [];
   const parar = () => limpar.forEach((f) => { try { f(); } catch { /* já encerrado */ } });
 
-  if (noWsl) {
+  if (emWsl) {
     // WSL: o Chrome escuta no loopback do Windows; ponte = relay (Node do Windows) + encaminhador aqui.
     const winIp = ipDoWindows();
     if (!(await cdpVivo(o.porta))) {

@@ -3,3 +3,4 @@ dist/
 .env
 *.token
 logs/
+.playwright-mcp/

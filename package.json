@@ -1,0 +1,27 @@
+{
+  "name": "alice-navegador",
+  "version": "1.0.0",
+  "description": "Ferramenta de navegador da Alice (gateway MCP \"Alice Browser\"). Independente da Alice; é plugada depois pelo contrato de plugins MCP.",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/FelipeStruchel/alice-navegador.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/FelipeStruchel/alice-navegador/issues"
+  },
+  "homepage": "https://github.com/FelipeStruchel/alice-navegador#readme",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3"
+  }
+}

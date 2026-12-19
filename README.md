@@ -67,6 +67,9 @@ flowchart LR
 - **Pedidos vencem:** uma confirmação sem resposta em 10 minutos vence e nada é feito.
 - **Perfil sem senha:** o perfil da Alice é aberto com o salvamento de senha, o login automático e o
   preenchimento de cartão e endereço desligados. O login nos sites é feito pela pessoa; fica só a sessão.
+- **Login pelo app sem passar pelo modelo:** o navegador acha os campos de login, a pessoa digita no app e o
+  valor vai direto para a página, só se a aba ainda estiver no mesmo site. O que foi digitado é mascarado em
+  tudo que volta ao modelo e nunca vai para log ou disco.
 
 ## Rodar
 

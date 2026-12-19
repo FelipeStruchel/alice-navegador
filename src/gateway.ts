@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { embrulhar } from './conteudo.ts';
 import { type ConfigSites, campoSensivel, decidir, dominioDe, nivelDe } from './politica.ts';
 import { ACOES, type ErroTipo, type NomeAcao, TIPOS_HANDOFF, type TipoHandoff } from './tipos.ts';
@@ -59,17 +59,41 @@ export type Pedido = {
   /** Texto que será digitado ou opções escolhidas (type, fill_form, select_option), cortado em 200 caracteres. */
   valores?: string[];
   handoff?: TipoHandoff;
+  /** Login que o Felipe pode preencher pelo app: os campos que a Alice achou na página, numerados como na foto. */
+  campos?: CampoLogin[];
+  /** Botão que a Alice clica depois de preencher, se ele deixar. */
+  enviar?: { numero: number; rotulo: string };
   criado: string;
   /** Só confirmações vencem; um hand-off espera o Felipe o tempo que for. */
   vence?: string;
   temImagem: boolean;
 };
 
-export type Desfecho = 'confirmado' | 'negado' | 'vencido' | 'cancelado' | 'devolvido';
+export type Desfecho = 'confirmado' | 'negado' | 'vencido' | 'cancelado' | 'devolvido' | 'preenchido';
+
+export type ChaveLogin = 'usuario' | 'senha' | 'codigo';
+export type CampoLogin = { chave: ChaveLogin; numero: number; rotulo: string };
+
+/** Resposta do preenchimento pelo app. Nunca traz o que foi digitado. */
+export type RespostaPreencher =
+  | { status: 'ok'; desfecho: 'entrou' | 'proximo_passo' | 'preenchido'; proximo?: Pedido }
+  | {
+      status: 'erro';
+      erro: 'pedido_desconhecido' | 'dominio_mudou' | 'campos_mudaram' | 'valores_invalidos' | 'erro_motor' | 'parado';
+      mensagem: string;
+      dominioAtual?: string | null;
+    };
 
 export type Evento =
   | { tipo: 'pedido'; pedido: Pedido }
-  | { tipo: 'resolvido'; id: string; desfecho: Desfecho; quem?: string }
+  | {
+      tipo: 'resolvido';
+      id: string;
+      desfecho: Desfecho;
+      quem?: string;
+      motivo?: string;
+      dominioAtual?: string | null;
+    }
   | { tipo: 'login'; dominio: string }
   | { tipo: 'parado' }
   | { tipo: 'retomado' }
@@ -98,7 +122,9 @@ export class Gateway {
   private abas: Aba[] = [];
   private seq = 0;
   private pendentes = new Map<string, Pendente>();
-  private handoffs = new Map<string, { aba: string; motivo: string; pedido: Pedido }>();
+  private handoffs = new Map<string, { aba: string; motivo: string; pedido: Pedido; marca?: string; passo?: number }>();
+  /** O que o Felipe digitou num login, só em memória e por pouco tempo, para nunca voltar ao modelo. */
+  private segredos: { valor: string; ate: number }[] = [];
   private pedidos = new Map<string, Pedido>();
   private imagens = new Map<string, { data: string; mimeType: string }>();
   private esperas = new Map<string, Espera>();
@@ -285,7 +311,13 @@ export class Gateway {
   }
 
   /** Fecha um pedido: tira das listas, guarda o desfecho para quem aguarda e avisa o núcleo. */
-  private encerrar(id: string, desfecho: Desfecho, quem?: string, resultado?: Resposta) {
+  private encerrar(
+    id: string,
+    desfecho: Desfecho,
+    quem?: string,
+    resultado?: Resposta,
+    extra: { motivo?: string; dominioAtual?: string | null } = {},
+  ) {
     const tinha = this.pedidos.has(id);
     this.pendentes.delete(id);
     this.handoffs.delete(id);
@@ -307,7 +339,7 @@ export class Gateway {
       e.resolver(final);
       setTimeout(() => this.esperas.delete(id), 30 * 60_000).unref();
     }
-    if (tinha) this.emitir({ tipo: 'resolvido', id, desfecho, ...(quem ? { quem } : {}) });
+    if (tinha) this.emitir({ tipo: 'resolvido', id, desfecho, ...(quem ? { quem } : {}), ...extra });
   }
 
   private async registrarPedido(
@@ -354,16 +386,34 @@ export class Gateway {
     }
   }
 
-  private async criarHandoff(aba: Aba, tipo: TipoHandoff, motivo: string, dominio?: string | null): Promise<Resposta> {
+  private async criarHandoff(
+    aba: Aba,
+    tipo: TipoHandoff,
+    motivo: string,
+    dominio?: string | null,
+    passo = 1,
+  ): Promise<Resposta> {
     const id = randomUUID();
     await this.selecionar(aba).catch(() => {}); // traz a aba para a frente: é nela que o Felipe vai mexer
+    // Login, senha e código: a Alice procura os campos na página para o Felipe preencher pelo app.
+    const achado = TIPOS_PREENCHIVEIS.has(tipo) ? await this.acharLogin(aba).catch(() => null) : null;
     const pedido = await this.registrarPedido(
       aba,
-      { tipo: 'hand_off', acao: 'hand_off', elemento: '', efeito: motivo, motivo, handoff: tipo },
+      {
+        tipo: 'hand_off',
+        acao: 'hand_off',
+        elemento: '',
+        efeito: motivo,
+        motivo,
+        handoff: tipo,
+        ...(achado ? { campos: achado.campos, ...(achado.enviar ? { enviar: achado.enviar } : {}) } : {}),
+      },
       id,
       dominio ?? dominioDe(aba.url),
     );
-    this.handoffs.set(id, { aba: aba.id, motivo, pedido });
+    if (achado)
+      await this.o.motor.chamar('browser_evaluate', { function: scriptTirarSelos(achado.marca) }).catch(() => {});
+    this.handoffs.set(id, { aba: aba.id, motivo, pedido, marca: achado?.marca, passo });
     this.emitir({ tipo: 'pedido', pedido });
     this.o.log({
       aba: aba.id,
@@ -371,8 +421,187 @@ export class Gateway {
       acao: 'hand_off',
       decisao: 'aguardando_usuario',
       motivo,
+      ...(achado ? { campos: achado.campos.map((c) => c.chave) } : {}),
     });
     return { status: 'aguardando_usuario', id, motivo, aba: aba.id };
+  }
+
+  /**
+   * Procura na página o formulário de login: campo de senha visível, o de usuário antes dele, ou um campo de
+   * código; e o botão de enviar do mesmo formulário. Marca cada um com um atributo com uma marca aleatória deste
+   * pedido, para preencher depois exatamente esses elementos. Não lê nenhum valor da página.
+   */
+  private async acharLogin(aba: Aba) {
+    const marca = randomBytes(6).toString('hex');
+    const r = await this.o.motor.chamar('browser_evaluate', { function: scriptAcharLogin(marca), format: 'string' });
+    const m = /\{[\s\S]*\}/.exec(r.texto);
+    if (r.erro || !m) return null;
+    const v = JSON.parse(m[0]) as { campos?: { chave: ChaveLogin; rotulo: string }[]; enviar?: string | null };
+    const campos = (v.campos ?? [])
+      .filter((c) => CHAVES_LOGIN.includes(c.chave))
+      .map((c, i) => ({
+        chave: c.chave,
+        numero: i + 1,
+        rotulo: String(c.rotulo || ROTULO_PADRAO[c.chave]).slice(0, 60),
+      }));
+    if (!campos.length) return null;
+    const enviar = v.enviar ? { numero: campos.length + 1, rotulo: String(v.enviar).slice(0, 40) } : undefined;
+    return { marca, campos, enviar };
+  }
+
+  /**
+   * O Felipe digitou no app o que vai em cada campo. O valor vai direto para a página, nunca para o modelo:
+   * confere o domínio (anti-página falsa) e o tipo dos campos, preenche, clica em enviar se ele deixou e,
+   * se o site pedir mais um passo (senha depois do e-mail, código depois da senha), abre um pedido novo.
+   */
+  async preencherLogin(
+    id: string,
+    valores: Partial<Record<ChaveLogin, string>>,
+    enviar = true,
+    quem = 'nucleo',
+  ): Promise<RespostaPreencher> {
+    const h = this.handoffs.get(id);
+    if (!h || !h.pedido.campos || !h.marca)
+      return { status: 'erro', erro: 'pedido_desconhecido', mensagem: 'Não há login esperando com esse id.' };
+    if (this.parado) return { status: 'erro', erro: 'parado', mensagem: 'Parado pelo botão Parar.' };
+    const chaves = h.pedido.campos.map((c) => c.chave);
+    const dados = Object.entries(valores ?? {}).filter(([, v]) => typeof v === 'string' && v.length > 0) as [
+      ChaveLogin,
+      string,
+    ][];
+    if (!dados.length || dados.some(([k, v]) => !chaves.includes(k) || v.length > 512 || /[\r\n]/.test(v)))
+      return { status: 'erro', erro: 'valores_invalidos', mensagem: 'Preencha só os campos do pedido.' };
+
+    await this.sincronizar();
+    const aba = this.abas.find((a) => a.id === h.aba);
+    const atual = aba ? dominioDe(aba.url) : null;
+    if (!aba || atual !== h.pedido.dominio || !aba.url.startsWith('https://')) {
+      // Nada é preenchido: a aba saiu do site do pedido (redirecionamento ou página que imita o site).
+      this.o.log({ aba: h.aba, dominio: atual ?? undefined, acao: 'preencher_login', decisao: 'dominio_mudou' });
+      const erro = {
+        status: 'erro' as const,
+        erro: 'dominio_mudou' as const,
+        mensagem: `A aba saiu de ${h.pedido.dominio}; nada foi preenchido.`,
+        dominioAtual: atual,
+      };
+      this.encerrar(
+        id,
+        'cancelado',
+        quem,
+        { status: 'erro', erro: 'confirmacao_negada', mensagem: erro.mensagem },
+        {
+          motivo: 'dominio_mudou',
+          dominioAtual: atual,
+        },
+      );
+      return erro;
+    }
+
+    const sel = (k: string) => `[data-alice-${h.marca}="${k}"]`;
+    // Os campos marcados continuam lá e com o tipo certo? Senha só vai para campo de senha.
+    const conf = await this.o.motor.chamar('browser_evaluate', {
+      function: `() => JSON.stringify([...document.querySelectorAll('[data-alice-${h.marca}]')].map((e) => [e.getAttribute('data-alice-${h.marca}'), e.type || '', e.isConnected]))`,
+      format: 'string',
+    });
+    let tipos: Record<string, string> = {};
+    try {
+      const m = /\[[\s\S]*\]/.exec(conf.texto);
+      tipos = Object.fromEntries((m ? (JSON.parse(m[0]) as [string, string, boolean][]) : []).map(([k, t]) => [k, t]));
+    } catch {
+      tipos = {};
+    }
+    const certo = (k: ChaveLogin) =>
+      k === 'senha' ? tipos[k] === 'password' : ['text', 'email', 'tel', 'number', ''].includes(tipos[k] ?? 'x');
+    if (conf.erro || dados.some(([k]) => !(k in tipos) || !certo(k))) {
+      this.o.log({ aba: h.aba, dominio: atual, acao: 'preencher_login', decisao: 'campos_mudaram' });
+      return { status: 'erro', erro: 'campos_mudaram', mensagem: 'A página mudou; peça um login novo.' };
+    }
+
+    const agora = Date.now();
+    this.segredos = this.segredos.filter((s) => s.ate > agora);
+    for (const [, v] of dados) if (v.length >= 4) this.segredos.push({ valor: v, ate: agora + 15 * 60_000 });
+
+    await this.selecionar(aba);
+    const r = await this.o.motor.chamar('browser_fill_form', {
+      fields: dados.map(([k, v]) => ({ target: sel(k), name: ROTULO_PADRAO[k], type: 'textbox', value: v })),
+    });
+    // a resposta do motor nunca é repassada: pode repetir o que foi digitado
+    if (r.erro) {
+      this.o.log({ aba: h.aba, dominio: atual, acao: 'preencher_login', decisao: 'erro' });
+      return { status: 'erro', erro: 'erro_motor', mensagem: 'Não consegui preencher a página.' };
+    }
+    const clicou =
+      enviar &&
+      !!h.pedido.enviar &&
+      !!(await this.o.motor.chamar('browser_click', { target: sel('enviar') }).then(
+        (x) => !x.erro,
+        () => false,
+      ));
+    aba.refs.clear();
+    aba.texto.clear();
+    this.o.log({
+      aba: h.aba,
+      dominio: atual,
+      acao: 'preencher_login',
+      decisao: 'preenchido',
+      campos: dados.map(([k]) => k),
+      enviou: clicou,
+      quemConfirmou: quem,
+    });
+
+    if (!clicou) {
+      this.encerrar(id, 'preenchido', quem, {
+        status: 'ok',
+        aba: h.aba,
+        aviso: 'O Felipe preencheu o login pelo app, sem enviar. Faça um snapshot novo antes de agir.',
+      });
+      return { status: 'ok', desfecho: 'preenchido' };
+    }
+
+    // O site pediu mais um passo? (senha depois do e-mail, código depois da senha)
+    await this.o.motor.chamar('browser_wait_for', { time: 2 }).catch(() => {});
+    await this.sincronizar().catch(() => {});
+    const depois = this.abas.find((a) => a.id === h.aba);
+    const temMais = depois && dominioDe(depois.url) === atual && (h.passo ?? 1) < 4 && (await this.temLogin(depois));
+    if (depois && temMais) {
+      const prox = await this.criarHandoff(depois, h.pedido.handoff ?? 'login', h.motivo, atual, (h.passo ?? 1) + 1);
+      const novo = prox.status === 'aguardando_usuario' ? this.pedidos.get(prox.id) : undefined;
+      if (novo) {
+        this.encerrar(id, 'preenchido', quem, prox);
+        return { status: 'ok', desfecho: 'proximo_passo', proximo: novo };
+      }
+    }
+    if (atual && (h.pedido.handoff === 'login' || h.pedido.handoff === 'senha' || h.pedido.handoff === '2fa')) {
+      this.o.aoLogin?.(atual);
+      this.emitir({ tipo: 'login', dominio: atual });
+    }
+    this.encerrar(id, 'preenchido', quem, {
+      status: 'ok',
+      aba: h.aba,
+      aviso: 'O Felipe entrou pelo app. Faça um snapshot novo antes de agir.',
+    });
+    return { status: 'ok', desfecho: 'entrou' };
+  }
+
+  /** A página tem um campo de login visível? Só olha tipos, sem marcar nada. */
+  private async temLogin(aba: Aba): Promise<boolean> {
+    await this.selecionar(aba).catch(() => {});
+    const r = await this.o.motor
+      .chamar('browser_evaluate', {
+        function:
+          "() => String([...document.querySelectorAll('input')].some((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && (e.type === 'password' || e.autocomplete === 'one-time-code' || /otp|one-time|verifica|c[oó]digo|code|2fa|mfa|token/i.test([e.name, e.id, e.autocomplete, e.getAttribute('aria-label') || '', e.placeholder || ''].join(' '))); }))",
+        format: 'string',
+      })
+      .catch(() => null);
+    return !!r && !r.erro && /true/.test(r.texto);
+  }
+
+  /** Esconde o que o Felipe digitou num login em qualquer texto que volta ao modelo. */
+  private mascarar(t: string): string {
+    const agora = Date.now();
+    let s = t;
+    for (const x of this.segredos) if (x.ate > agora) s = s.split(x.valor).join('••••');
+    return s;
   }
 
   // ---------- entrada: as 15 ações ----------
@@ -391,7 +620,7 @@ export class Gateway {
       return {
         status: 'erro',
         erro: indisponivel ? 'navegador_indisponivel' : 'erro_motor',
-        mensagem: String(e?.message ?? e),
+        mensagem: this.mascarar(String(e?.message ?? e)),
       };
     }
   }
@@ -410,7 +639,7 @@ export class Gateway {
           .filter((a) => a.propria)
           .map((a) => ({
             id: a.id,
-            titulo: a.titulo ? embrulhar(a.titulo, dominioDe(a.url), 300) : '',
+            titulo: a.titulo ? embrulhar(this.mascarar(a.titulo), dominioDe(a.url), 300) : '',
             url: a.url,
             dominio: dominioDe(a.url),
             ...([...this.handoffs.values()].some((h) => h.aba === a.id) ? { aguardando_usuario: true } : {}),
@@ -644,7 +873,7 @@ export class Gateway {
   private lembrar(dominio: string | null, texto: string) {
     if (!dominio) return;
     const l = this.lidos.get(dominio) ?? [];
-    l.push(texto.slice(0, 50000));
+    l.push(this.mascarar(texto).slice(0, 50000));
     this.lidos.set(dominio, l.slice(-5));
   }
 
@@ -714,7 +943,12 @@ export class Gateway {
       default:
         return { status: 'erro', erro: 'erro_motor', mensagem: `Ação sem tradução: ${acao}` };
     }
-    if (r.erro) return { status: 'erro', erro: 'erro_motor', mensagem: embrulhar(r.texto, dominioDe(aba.url), 2000) };
+    if (r.erro)
+      return {
+        status: 'erro',
+        erro: 'erro_motor',
+        mensagem: embrulhar(this.mascarar(r.texto), dominioDe(aba.url), 2000),
+      };
     if (['click', 'type', 'fill_form', 'select_option', 'press_key', 'handle_dialog', 'wait_for'].includes(acao))
       aba.refs.clear(); // a página pode ter mudado
     return this.depois(aba, '', lim);
@@ -745,7 +979,7 @@ export class Gateway {
       aba: aba.id,
       url: atual.url,
       dominio: dom,
-      ...(conteudo ? { conteudo: embrulhar(conteudo, dom, lim) } : {}),
+      ...(conteudo ? { conteudo: embrulhar(this.mascarar(conteudo), dom, lim) } : {}),
       ...(imagens?.length ? { imagens } : {}),
     };
   }
@@ -818,4 +1052,70 @@ export function descreverEfeito(acao: NomeAcao, elemento: string, a: Record<stri
     default:
       return `${acao} ${elemento}`.trim();
   }
+}
+
+const CHAVES_LOGIN: ChaveLogin[] = ['usuario', 'senha', 'codigo'];
+const ROTULO_PADRAO: Record<string, string> = {
+  usuario: 'Usuário',
+  senha: 'Senha',
+  codigo: 'Código',
+  enviar: 'Entrar',
+};
+const TIPOS_PREENCHIVEIS = new Set<TipoHandoff>(['login', 'senha', '2fa']);
+
+/** Script que roda na página: acha e marca os campos de login. Só lê tipos e rótulos, nunca valores. */
+export function scriptAcharLogin(marca: string): string {
+  if (!/^[0-9a-f]+$/.test(marca)) throw new Error('marca inválida');
+  return `() => {
+  const vis = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !e.disabled && !e.readOnly; };
+  const rot = (e) => ((e.labels && e.labels[0] && e.labels[0].innerText) || e.getAttribute('aria-label') || e.placeholder || '').trim();
+  const dica = (e) => [e.name, e.id, e.autocomplete, rot(e)].join(' ');
+  const ins = [...document.querySelectorAll('input')].filter(vis);
+  const texto = (e) => ['text', 'email', 'tel', 'number', ''].includes(e.type);
+  const senha = ins.find((e) => e.type === 'password');
+  const ehCodigo = (e) => e.autocomplete === 'one-time-code' || (texto(e) && /otp|one-time|verifica|c[oó]digo|code|2fa|mfa|token/i.test(dica(e)));
+  const ehUsuario = (e) => (e.type === 'email' || (texto(e) && /user|e-?mail|login|cpf|celular|phone|telefone|usu[aá]rio|conta/i.test(dica(e)))) && !ehCodigo(e);
+  const achados = [];
+  if (senha) {
+    const antes = ins.filter((e) => texto(e) && !ehCodigo(e) && (e.compareDocumentPosition(senha) & Node.DOCUMENT_POSITION_FOLLOWING));
+    const mesmo = antes.filter((e) => e.form && e.form === senha.form);
+    const u = (mesmo.length ? mesmo : antes).pop();
+    if (u) achados.push(['usuario', u]);
+    achados.push(['senha', senha]);
+  } else {
+    const c = ins.find(ehCodigo);
+    if (c) achados.push(['codigo', c]);
+    else { const u = ins.find(ehUsuario); if (u) achados.push(['usuario', u]); }
+  }
+  const campos = [];
+  for (const [k, e] of achados) { e.setAttribute('data-alice-${marca}', k); campos.push({ chave: k, rotulo: rot(e).slice(0, 60) }); }
+  let enviar = null;
+  const base = achados.length ? achados[achados.length - 1][1] : null;
+  const form = base && base.form;
+  if (form) {
+    const b = [...form.querySelectorAll('button, input[type=submit]')].find((x) => vis(x) && (x.type === 'submit' || x.tagName === 'BUTTON' && !x.getAttribute('type')));
+    if (b) { b.setAttribute('data-alice-${marca}', 'enviar'); enviar = (b.innerText || b.value || b.getAttribute('aria-label') || 'Entrar').trim().slice(0, 40); }
+  }
+  // Selos numerados por cima dos campos, só para a foto que vai ao app; saem logo depois (tirarSelos).
+  const marcados = [...document.querySelectorAll('[data-alice-${marca}]')];
+  marcados.forEach((e, i) => {
+    const r = e.getBoundingClientRect();
+    const caixa = document.createElement('div');
+    caixa.setAttribute('data-alice-selo-${marca}', '');
+    caixa.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;border:3px solid #F2B544;border-radius:6px;box-sizing:border-box;' +
+      'left:' + (r.left - 4) + 'px;top:' + (r.top - 4) + 'px;width:' + (r.width + 8) + 'px;height:' + (r.height + 8) + 'px';
+    const n = document.createElement('div');
+    n.textContent = String(i + 1);
+    n.style.cssText = 'position:absolute;left:-12px;top:-12px;width:22px;height:22px;border-radius:50%;background:#3438D1;color:#fff;font:700 12px/22px sans-serif;text-align:center';
+    caixa.appendChild(n);
+    document.body.appendChild(caixa);
+  });
+  return JSON.stringify({ campos, enviar });
+}`;
+}
+
+export function scriptTirarSelos(marca: string): string {
+  if (!/^[0-9a-f]+$/.test(marca)) throw new Error('marca inválida');
+  return `() => { document.querySelectorAll('[data-alice-selo-${marca}]').forEach((e) => e.remove()); return 'ok'; }`;
 }

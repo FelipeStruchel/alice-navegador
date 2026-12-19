@@ -56,6 +56,15 @@ export function iniciarControle(g: Gateway, porta: number, token: string, extras
       if (rota === 'confirmar' && id) return json(200, await g.confirmarPendente(id, quem));
       if (rota === 'negar' && id) return json(200, { ok: g.negarPendente(id, quem) });
       if (rota === 'devolvido' && id) return json(200, { ok: g.devolverHandoff(id, quem) });
+      if (rota === 'preencher' && id) {
+        // Login digitado no app: o valor só passa por aqui de passagem, nunca é logado nem respondido.
+        const corpo = await lerJson(req);
+        const v = corpo?.valores;
+        if (!v || typeof v !== 'object')
+          return json(400, { erro: 'Mande {"valores": {"usuario"?, "senha"?, "codigo"?}}' });
+        const r = await g.preencherLogin(id, v, corpo.enviar !== false, quem);
+        return json(r.status === 'ok' ? 200 : 409, r);
+      }
       if (rota === 'entrar') {
         const corpo = await lerJson(req);
         if (typeof corpo?.url !== 'string') return json(400, { erro: 'Mande {"url": "https://..."}' });

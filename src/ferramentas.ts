@@ -73,7 +73,8 @@ export function criarServidorMcp(g: Gateway): McpServer {
   registrar(
     'hand_off',
     'Pede ao Felipe para fazer um passo na aba (login, senha, 2FA, CAPTCHA, pagamento). Devolve um id: ' +
-      'use aguardar com ele para saber quando ele terminou.',
+      'use aguardar com ele para saber quando ele terminou. Em tela de login ou de código, use tipo login ou 2fa: ' +
+      'o navegador acha os campos e ele preenche pelo app; você nunca vê o que ele digitou.',
     {
       aba,
       motivo: z.string().describe('o que ele precisa fazer, em uma frase'),

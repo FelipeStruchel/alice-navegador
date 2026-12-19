@@ -9,7 +9,7 @@ test('CDP usa o Playwright MCP instalado aqui, na versão fixa, sem ferramentas 
   const c = comandoMotor({ modo: 'cdp', cdp: 'http://127.0.0.1:9333' }, { PATH: '/bin' });
   assert.equal(c.command, process.execPath);
   assert.ok(existsSync(c.args[0]!), 'cli.js do @playwright/mcp instalado');
-  assert.deepEqual(c.args.slice(1), ['--cdp-endpoint', 'http://127.0.0.1:9333', '--no-webmcp']);
+  assert.deepEqual(c.args.slice(1), ['--cdp-endpoint', 'http://127.0.0.1:9333', '--no-webmcp', '--codegen', 'none']);
 });
 
 test('extensão: grupo de abas "Alice", espera a aprovação e o token vai só pelo ambiente', () => {
@@ -29,6 +29,7 @@ test('extensão: grupo de abas "Alice", espera a aprovação e o token vai só p
   assert.equal(a[a.indexOf('--cdp-timeout') + 1], '120000');
   assert.equal(a[a.indexOf('--profile-dir-name') + 1], 'Profile 1');
   assert.ok(a.includes('--no-webmcp'));
+  assert.equal(a[a.indexOf('--codegen') + 1], 'none', 'motor não repete o que foi digitado');
   assert.ok(!c.args.join(' ').includes('tok-123'), 'token nunca na linha de comando');
   assert.equal(c.env.PLAYWRIGHT_MCP_EXTENSION_TOKEN, 'tok-123');
 });

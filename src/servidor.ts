@@ -1,15 +1,21 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { join } from 'node:path';
+import type { AddressInfo } from 'node:net';
 import { Gateway } from './gateway.ts';
 import { criarServidorMcp } from './ferramentas.ts';
 import { garantirNavegador } from './chrome.ts';
 import { conectarMotor } from './motor.ts';
-import { lerConfig, PASTA, tokenAdmin } from './config.ts';
+import { lerConfig, PASTA, tokenAdmin, tokenMcp } from './config.ts';
+import { iniciarHttp, type ServidorHttp } from './http.ts';
 import { criarLog } from './log.ts';
 import { iniciarControle } from './controle.ts';
 import type { Motor } from './gateway.ts';
 
 const cfg0 = lerConfig();
+// Transportes: sem flag = só stdio (como sempre). --http = só HTTP local. --http --stdio = os dois no mesmo processo.
+const argv = process.argv.slice(2);
+const usarHttp = argv.includes('--http');
+const usarStdio = !usarHttp || argv.includes('--stdio');
 const stderr = (m: string) => process.stderr.write(`[alice-browser] ${m}\n`);
 
 // O motor sobe sob demanda, na primeira ação: o plugin só pesa quando a tarefa precisa do navegador.
@@ -33,10 +39,16 @@ const g = new Gateway({
   log: criarLog(join(PASTA, 'logs', 'acoes.jsonl')),
 });
 
-const s = criarServidorMcp(g);
+const admin = tokenAdmin();
+const ctl = await iniciarControle(g, cfg0.controle, admin);
+const portaCtl = (ctl.address() as AddressInfo).port;
+stderr(`controle em 127.0.0.1:${portaCtl}; log em ${join(PASTA, 'logs', 'acoes.jsonl')}`);
 
-const ctl = await iniciarControle(g, cfg0.controle, tokenAdmin());
-stderr(`controle em 127.0.0.1:${cfg0.controle}; log em ${join(PASTA, 'logs', 'acoes.jsonl')}`);
-const sair = () => { ctl.close(); parar?.(); process.exit(0); };
+let web: ServidorHttp | undefined;
+if (usarHttp) {
+  web = await iniciarHttp({ criar: () => criarServidorMcp(g), porta: cfg0.mcpHttp, token: tokenMcp(), tokenControle: admin });
+  stderr(`MCP HTTP em http://127.0.0.1:${web.porta}/mcp (Authorization: Bearer <token do MCP>)`);
+}
+const sair = async () => { ctl.close(); await web?.fechar(); parar?.(); process.exit(0); };
 process.on('SIGINT', sair); process.on('SIGTERM', sair);
-await s.connect(new StdioServerTransport());
+if (usarStdio) await criarServidorMcp(g).connect(new StdioServerTransport());

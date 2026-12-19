@@ -119,4 +119,4 @@ Próximos passos:
 
 ## Licença
 
-Ainda não definida. Até lá, todos os direitos reservados.
+[PolyForm Noncommercial 1.0.0](LICENSE.md). O código é aberto para ler, estudar, modificar e usar sem fins comerciais. Uso comercial, inclusive vender o projeto ou um produto feito a partir dele, não é permitido sem autorização do autor.

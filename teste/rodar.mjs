@@ -3,7 +3,9 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 const cdp = process.argv[2] ?? 'http://127.0.0.1:9333';
 const c = new Client({ name: 'teste-motor', version: '0' });
-await c.connect(new StdioClientTransport({ command: 'npx', args: ['-y', '@playwright/mcp@latest', '--cdp-endpoint', cdp] }));
+await c.connect(
+  new StdioClientTransport({ command: 'npx', args: ['-y', '@playwright/mcp@latest', '--cdp-endpoint', cdp] }),
+);
 const tools = (await c.listTools()).tools.map((t) => t.name);
 console.log('ferramentas:', tools.length, tools.filter((n) => /tab|snapshot|click/.test(n)).join(','));
 const call = async (name, args = {}) => {

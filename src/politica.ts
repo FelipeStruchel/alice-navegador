@@ -2,10 +2,27 @@ import { ACOES, type Decisao, type NomeAcao, type Nivel } from './tipos.ts';
 
 // Domínios que começam bloqueados: bancos, corretoras, carteiras, gerenciadores de senha.
 const BLOQUEADOS_PADRAO = [
-  'nubank.com.br', 'itau.com.br', 'bradesco.com.br', 'santander.com.br', 'bb.com.br', 'caixa.gov.br',
-  'inter.co', 'c6bank.com.br', 'btgpactual.com', 'xpi.com.br', 'clear.com.br', 'rico.com.vc',
-  'binance.com', 'coinbase.com', 'mercadobitcoin.com.br', 'metamask.io',
-  '1password.com', 'bitwarden.com', 'lastpass.com', 'dashlane.com', 'keepersecurity.com',
+  'nubank.com.br',
+  'itau.com.br',
+  'bradesco.com.br',
+  'santander.com.br',
+  'bb.com.br',
+  'caixa.gov.br',
+  'inter.co',
+  'c6bank.com.br',
+  'btgpactual.com',
+  'xpi.com.br',
+  'clear.com.br',
+  'rico.com.vc',
+  'binance.com',
+  'coinbase.com',
+  'mercadobitcoin.com.br',
+  'metamask.io',
+  '1password.com',
+  'bitwarden.com',
+  'lastpass.com',
+  'dashlane.com',
+  'keepersecurity.com',
   'paypal.com',
 ];
 
@@ -16,7 +33,9 @@ export function dominioDe(url: string): string | null {
     const u = new URL(url);
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
     return u.hostname.toLowerCase().replace(/\.$/, '');
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 function casa(host: string, padrao: string) {
@@ -37,7 +56,8 @@ export function nivelDe(url: string, cfg: ConfigSites): Nivel {
   return cfg.padrao ?? 'leitura';
 }
 
-const ACAO_SENSIVEL = /\b(enviar|submit|send|comprar|buy|purchase|pagar|pay|checkout|finalizar|postar|post|publicar|publish|tweet|excluir|apagar|deletar|delete|remove|remover|confirmar pedido|place order)\b/i;
+const ACAO_SENSIVEL =
+  /\b(enviar|submit|send|comprar|buy|purchase|pagar|pay|checkout|finalizar|postar|post|publicar|publish|tweet|excluir|apagar|deletar|delete|remove|remover|confirmar pedido|place order)\b/i;
 
 export type Contexto = {
   acao: NomeAcao;
@@ -80,6 +100,7 @@ export function campoSensivel(a: AtributosCampo): string | null {
   const ac = (a.autocomplete ?? '').toLowerCase();
   if ((a.tipo ?? '').toLowerCase() === 'password' || ac.includes('password')) return 'campo de senha';
   if (ac.startsWith('cc-') || RE_CARTAO.test([a.nome, a.id, a.rotulo].join(' '))) return 'campo de cartão';
-  if (ac === 'one-time-code' || RE_CODIGO.test([a.nome, a.id, a.rotulo].join(' '))) return 'campo de código de verificação';
+  if (ac === 'one-time-code' || RE_CODIGO.test([a.nome, a.id, a.rotulo].join(' ')))
+    return 'campo de código de verificação';
   return null;
 }

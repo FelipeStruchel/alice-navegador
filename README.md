@@ -43,12 +43,12 @@ flowchart LR
 
 ### As 15 ações
 
-| Classe | Ações |
-| --- | --- |
-| leitura | `tabs_list`, `snapshot`, `read_text`, `screenshot`, `wait_for` |
-| navegação | `tab_open`, `tab_close`, `navigate` |
-| escrita | `click`, `type`, `fill_form`, `select_option`, `press_key`, `handle_dialog` |
-| controle | `hand_off` (devolve um passo para a pessoa: login, 2FA, CAPTCHA, pagamento) |
+| Classe    | Ações                                                                       |
+| --------- | --------------------------------------------------------------------------- |
+| leitura   | `tabs_list`, `snapshot`, `read_text`, `screenshot`, `wait_for`              |
+| navegação | `tab_open`, `tab_close`, `navigate`                                         |
+| escrita   | `click`, `type`, `fill_form`, `select_option`, `press_key`, `handle_dialog` |
+| controle  | `hand_off` (devolve um passo para a pessoa: login, 2FA, CAPTCHA, pagamento) |
 
 ### Regras de segurança implementadas
 

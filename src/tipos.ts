@@ -21,11 +21,14 @@ export const ACOES = {
 export type NomeAcao = keyof typeof ACOES;
 
 export type Decisao =
-  | { tipo: 'permitir' }
-  | { tipo: 'confirmar'; motivo: string }
-  | { tipo: 'negar'; erro: ErroTipo; motivo: string };
+  { tipo: 'permitir' } | { tipo: 'confirmar'; motivo: string } | { tipo: 'negar'; erro: ErroTipo; motivo: string };
 
 export type ErroTipo =
-  | 'site_bloqueado' | 'site_somente_leitura' | 'campo_sensivel'
-  | 'ref_velho' | 'aba_nao_permitida' | 'confirmacao_negada'
-  | 'navegador_indisponivel' | 'somente_leitura_rotina';
+  | 'site_bloqueado'
+  | 'site_somente_leitura'
+  | 'campo_sensivel'
+  | 'ref_velho'
+  | 'aba_nao_permitida'
+  | 'confirmacao_negada'
+  | 'navegador_indisponivel'
+  | 'somente_leitura_rotina';

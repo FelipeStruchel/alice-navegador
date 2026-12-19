@@ -7,7 +7,14 @@ import type { ConfigSites } from './politica.ts';
 
 export const PASTA = process.env.ALICE_NAV_CONFIG ?? join(homedir(), '.config', 'alice-navegador');
 
-export type Config = ConfigSites & { porta: number; controle: number; mcpHttp: number; perfil: string; modo: 'cdp' | 'extensao'; rotina?: boolean };
+export type Config = ConfigSites & {
+  porta: number;
+  controle: number;
+  mcpHttp: number;
+  perfil: string;
+  modo: 'cdp' | 'extensao';
+  rotina?: boolean;
+};
 
 function perfilPadrao(): string {
   if (process.env.WSL_DISTRO_NAME) {

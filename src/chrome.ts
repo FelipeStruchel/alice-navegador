@@ -18,7 +18,9 @@ async function cdpVivo(porta: number): Promise<boolean> {
   try {
     const r = await fetch(`http://127.0.0.1:${porta}/json/version`, { signal: AbortSignal.timeout(1500) });
     return r.ok;
-  } catch { return false; }
+  } catch {
+    return false;
+  }
 }
 
 function ipDoWindows(): string {
@@ -34,8 +36,12 @@ function abrirEncaminhador(porta: number, destino: string): Promise<net.Server> 
     const srv = net.createServer((c) => {
       const u = net.connect(porta, destino);
       c.pipe(u).pipe(c);
-      const fim = () => { c.destroy(); u.destroy(); };
-      c.on('error', fim); u.on('error', fim);
+      const fim = () => {
+        c.destroy();
+        u.destroy();
+      };
+      c.on('error', fim);
+      u.on('error', fim);
     });
     srv.once('error', reject);
     srv.listen(porta, '127.0.0.1', () => resolve(srv));
@@ -52,7 +58,14 @@ export async function garantirNavegador(o: OpcoesChrome): Promise<Navegador> {
   const log = o.logar ?? (() => {});
   const cdp = `http://127.0.0.1:${o.porta}`;
   const limpar: Array<() => void> = [];
-  const parar = () => limpar.forEach((f) => { try { f(); } catch { /* já encerrado */ } });
+  const parar = () =>
+    limpar.forEach((f) => {
+      try {
+        f();
+      } catch {
+        /* já encerrado */
+      }
+    });
 
   if (emWsl) {
     // WSL: o Chrome escuta no loopback do Windows; ponte = relay (Node do Windows) + encaminhador aqui.
@@ -68,9 +81,17 @@ export async function garantirNavegador(o: OpcoesChrome): Promise<Navegador> {
     const enc = await abrirEncaminhador(o.porta, winIp);
     limpar.push(() => enc.close());
   } else if (!(await cdpVivo(o.porta))) {
-    const p = spawn(o.chromeExe ?? 'google-chrome',
-      [`--user-data-dir=${o.perfil}`, `--remote-debugging-port=${o.porta}`, '--no-first-run', '--no-default-browser-check', 'about:blank'],
-      { detached: true, stdio: 'ignore' });
+    const p = spawn(
+      o.chromeExe ?? 'google-chrome',
+      [
+        `--user-data-dir=${o.perfil}`,
+        `--remote-debugging-port=${o.porta}`,
+        '--no-first-run',
+        '--no-default-browser-check',
+        'about:blank',
+      ],
+      { detached: true, stdio: 'ignore' },
+    );
     p.unref();
   }
 
@@ -84,8 +105,18 @@ export async function garantirNavegador(o: OpcoesChrome): Promise<Navegador> {
 
 async function lancarWindows(o: OpcoesChrome, log: (m: string) => void) {
   log(`Chrome fechado: lançando com perfil ${o.perfil} e porta ${o.porta}`);
-  const args = [`--user-data-dir=${o.perfil}`, `--remote-debugging-port=${o.porta}`, '--no-first-run', '--no-default-browser-check', 'about:blank']
-    .map((a) => `"${a}"`).join(',');
-  execFileSync('powershell.exe', ['-NoProfile', '-Command',
-    `Start-Process "${o.chromeExe ?? CHROME_WIN}" -ArgumentList ${args}`]);
+  const args = [
+    `--user-data-dir=${o.perfil}`,
+    `--remote-debugging-port=${o.porta}`,
+    '--no-first-run',
+    '--no-default-browser-check',
+    'about:blank',
+  ]
+    .map((a) => `"${a}"`)
+    .join(',');
+  execFileSync('powershell.exe', [
+    '-NoProfile',
+    '-Command',
+    `Start-Process "${o.chromeExe ?? CHROME_WIN}" -ArgumentList ${args}`,
+  ]);
 }

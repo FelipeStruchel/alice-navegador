@@ -25,9 +25,18 @@ test('confirmar: escrita pede confirmação; leitura passa', () => {
   assert.equal(decidir({ acao: 'read_text', url: 'https://github.com' }, cfg).tipo, 'permitir');
 });
 test('livre: escrita passa, mas envio/compra/exclusão sempre confirma', () => {
-  assert.equal(decidir({ acao: 'click', url: 'https://exemplo.com', elemento: 'link "Ver mais"' }, cfg).tipo, 'permitir');
-  assert.equal(decidir({ acao: 'click', url: 'https://exemplo.com', elemento: 'button "Comprar agora"' }, cfg).tipo, 'confirmar');
-  assert.equal(decidir({ acao: 'click', url: 'https://exemplo.com', elemento: 'button "Delete account"' }, cfg).tipo, 'confirmar');
+  assert.equal(
+    decidir({ acao: 'click', url: 'https://exemplo.com', elemento: 'link "Ver mais"' }, cfg).tipo,
+    'permitir',
+  );
+  assert.equal(
+    decidir({ acao: 'click', url: 'https://exemplo.com', elemento: 'button "Comprar agora"' }, cfg).tipo,
+    'confirmar',
+  );
+  assert.equal(
+    decidir({ acao: 'click', url: 'https://exemplo.com', elemento: 'button "Delete account"' }, cfg).tipo,
+    'confirmar',
+  );
 });
 test('rotina só lê', () => {
   assert.equal(decidir({ acao: 'click', url: 'https://exemplo.com', rotina: true }, cfg).tipo, 'negar');

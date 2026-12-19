@@ -30,12 +30,18 @@ function motor(): Promise<Motor> {
     const nav = await garantirNavegador({ porta: cfg0.porta, perfil: cfg0.perfil, logar: stderr });
     parar = nav.parar;
     return conectarMotor({ modo: 'cdp', cdp: nav.cdp });
-  })().catch((e) => { motorPronto = undefined; throw e; }));
+  })().catch((e) => {
+    motorPronto = undefined;
+    throw e;
+  }));
 }
 const motorPreguicoso: Motor = { chamar: async (f, a) => (await motor()).chamar(f, a) };
 
 const g = new Gateway({
-  motor: motorPreguicoso, config: lerConfig, abasIniciaisSaoDela: cfg0.modo === 'cdp', rotina: cfg0.rotina,
+  motor: motorPreguicoso,
+  config: lerConfig,
+  abasIniciaisSaoDela: cfg0.modo === 'cdp',
+  rotina: cfg0.rotina,
   log: criarLog(join(PASTA, 'logs', 'acoes.jsonl')),
 });
 
@@ -46,9 +52,20 @@ stderr(`controle em 127.0.0.1:${portaCtl}; log em ${join(PASTA, 'logs', 'acoes.j
 
 let web: ServidorHttp | undefined;
 if (usarHttp) {
-  web = await iniciarHttp({ criar: () => criarServidorMcp(g), porta: cfg0.mcpHttp, token: tokenMcp(), tokenControle: admin });
+  web = await iniciarHttp({
+    criar: () => criarServidorMcp(g),
+    porta: cfg0.mcpHttp,
+    token: tokenMcp(),
+    tokenControle: admin,
+  });
   stderr(`MCP HTTP em http://127.0.0.1:${web.porta}/mcp (Authorization: Bearer <token do MCP>)`);
 }
-const sair = async () => { ctl.close(); await web?.fechar(); parar?.(); process.exit(0); };
-process.on('SIGINT', sair); process.on('SIGTERM', sair);
+const sair = async () => {
+  ctl.close();
+  await web?.fechar();
+  parar?.();
+  process.exit(0);
+};
+process.on('SIGINT', sair);
+process.on('SIGTERM', sair);
 if (usarStdio) await criarServidorMcp(g).connect(new StdioServerTransport());

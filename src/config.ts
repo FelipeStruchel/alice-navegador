@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { ConfigSites } from './politica.ts';
@@ -59,6 +59,72 @@ export function lerConfig(): Config {
     perfil: salvo.perfil ?? perfilPadrao(),
     extensao: { cor: 'purple', esperaS: 120, ...salvo.extensao },
   };
+}
+
+const NIVEIS = ['bloqueado', 'leitura', 'confirmar', 'livre'] as const;
+const CORES = ['blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'] as const;
+const RE_DOMINIO = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+
+export type MudancaConfig = {
+  modo?: 'cdp' | 'extensao';
+  /** nível por domínio; null tira o domínio da lista (volta ao padrão: só leitura) */
+  sites?: Record<string, (typeof NIVEIS)[number] | null>;
+  extensao?: { perfil?: string; cor?: string };
+};
+
+/**
+ * Muda o config.json pelo canal de controle (o painel do app). Só modo, níveis por site e o visual da extensão;
+ * portas, perfil e o resto continuam só no arquivo. Bancos e cofres de senha não saem de bloqueado.
+ * Devolve o que mudou, ou o motivo da recusa.
+ */
+export function mudarConfig(
+  m: MudancaConfig,
+  sempreBloqueado: (d: string) => boolean,
+): { ok: true } | { erro: string } {
+  const f = join(PASTA, 'config.json');
+  const salvo = existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : {};
+  if (m.modo !== undefined) {
+    if (m.modo !== 'cdp' && m.modo !== 'extensao') return { erro: 'modo inválido' };
+    salvo.modo = m.modo;
+  }
+  if (m.sites !== undefined) {
+    if (typeof m.sites !== 'object' || m.sites === null) return { erro: 'sites inválido' };
+    const sites = { ...(salvo.sites ?? {}) };
+    for (const [bruto, nivel] of Object.entries(m.sites)) {
+      const d = bruto
+        .trim()
+        .toLowerCase()
+        .replace(/^https?:\/\//, '')
+        .replace(/\/.*$/, '')
+        .replace(/^www\./, '');
+      if (!RE_DOMINIO.test(d)) return { erro: `domínio inválido: ${bruto}` };
+      if (nivel === null) {
+        delete sites[d];
+        continue;
+      }
+      if (!NIVEIS.includes(nivel)) return { erro: `nível inválido: ${nivel}` };
+      if (sempreBloqueado(d) && nivel !== 'bloqueado') return { erro: `${d} fica sempre bloqueado` };
+      sites[d] = nivel;
+    }
+    salvo.sites = sites;
+  }
+  if (m.extensao !== undefined) {
+    const x = { ...(salvo.extensao ?? {}) };
+    if (m.extensao.cor !== undefined) {
+      if (!CORES.includes(m.extensao.cor as any)) return { erro: 'cor inválida' };
+      x.cor = m.extensao.cor;
+    }
+    if (m.extensao.perfil !== undefined) {
+      if (!/^(Default|Profile \d{1,3})$/.test(m.extensao.perfil)) return { erro: 'perfil inválido' };
+      x.perfil = m.extensao.perfil;
+    }
+    salvo.extensao = x;
+  }
+  mkdirSync(PASTA, { recursive: true, mode: 0o700 });
+  const tmp = `${f}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(salvo, null, 2)}\n`, { mode: 0o600 });
+  renameSync(tmp, f);
+  return { ok: true };
 }
 
 /** Token do canal de controle (confirmar/negar/parar). Só o núcleo lê; fica fora do repositório, modo 0600. */

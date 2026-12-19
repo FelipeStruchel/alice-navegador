@@ -49,7 +49,19 @@ async function subir() {
     abasIniciaisSaoDela: true,
     aoLogin: (x) => logins.registrar(x),
   });
-  const srv = await iniciarControle(g, 0, TOKEN, { logins, modo: () => 'extensao' });
+  let cfg: any = { modo: 'cdp', sites: {} };
+  const srv = await iniciarControle(g, 0, TOKEN, {
+    logins,
+    modo: () => 'extensao',
+    config: {
+      ler: () => cfg,
+      mudar: (m: any) => {
+        if (m.modo === 'x') return { erro: 'modo inválido' };
+        cfg = { ...cfg, ...m };
+        return { ok: true as const };
+      },
+    },
+  });
   const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
   const h = { authorization: `Bearer ${TOKEN}` };
   const req = (m: string, p: string, corpo?: unknown, extra: Record<string, string> = {}) =>
@@ -153,6 +165,21 @@ test('entrar por HTTP: abre o site, devolvido grava o login; corpo inválido dá
     );
     const estado: any = await (await s.req('GET', '/estado')).json();
     assert.deepEqual(estado, { parado: false, modo: 'extensao', pendentes: 0 });
+  } finally {
+    s.fim();
+  }
+});
+
+test('config pelo painel: lê, muda e recusa com 400', async () => {
+  const s = await subir();
+  try {
+    assert.deepEqual(await (await s.req('GET', '/config')).json(), { modo: 'cdp', sites: {} });
+    const r = await s.req('POST', '/config', { modo: 'extensao' });
+    assert.equal(r.status, 200);
+    assert.equal(((await r.json()) as any).modo, 'extensao');
+    const ruim = await s.req('POST', '/config', { modo: 'x' });
+    assert.equal(ruim.status, 400);
+    assert.deepEqual(await ruim.json(), { erro: 'modo inválido' });
   } finally {
     s.fim();
   }

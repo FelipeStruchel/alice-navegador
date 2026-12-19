@@ -3,7 +3,12 @@ import http from 'node:http';
 import type { Evento, Gateway } from './gateway.ts';
 import type { Logins } from './logins.ts';
 
-export type ExtrasControle = { logins?: Logins; modo?: () => string };
+export type ExtrasControle = {
+  logins?: Logins;
+  modo?: () => string;
+  /** Painel do app: lê e muda modo, níveis por site e o visual da extensão. */
+  config?: { ler: () => unknown; mudar: (m: any) => { ok: true } | { erro: string } };
+};
 
 const LIMITE_CORPO = 16 * 1024;
 const BATIMENTO_MS = 15_000;
@@ -43,6 +48,7 @@ export function iniciarControle(g: Gateway, porta: number, token: string, extras
         }
         if (rota === 'eventos') return abrirEventos(g, req, res);
         if (rota === 'logins') return json(200, extras.logins?.listar() ?? []);
+        if (rota === 'config' && extras.config) return json(200, extras.config.ler());
         if (rota === 'estado') {
           return json(200, {
             parado: g.estaParado(),
@@ -70,6 +76,10 @@ export function iniciarControle(g: Gateway, porta: number, token: string, extras
         if (typeof corpo?.url !== 'string') return json(400, { erro: 'Mande {"url": "https://..."}' });
         const alvo = /^https?:\/\//i.test(corpo.url) ? corpo.url : `https://${corpo.url}`;
         return json(200, await g.entrar(alvo));
+      }
+      if (rota === 'config' && extras.config) {
+        const r = extras.config.mudar(await lerJson(req));
+        return json('erro' in r ? 400 : 200, 'erro' in r ? r : extras.config.ler());
       }
       if (rota === 'parar') {
         g.parar();

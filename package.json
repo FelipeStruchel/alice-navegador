@@ -8,6 +8,7 @@
   "scripts": {
     "test": "node --test 'src/**/*.test.ts'",
     "start": "node src/servidor.ts",
+    "ctl": "node src/cli.ts",
     "lint": "biome check .",
     "lint:fix": "biome check --write ."
   },
@@ -33,6 +34,7 @@
   "homepage": "https://github.com/FelipeStruchel/alice-navegador#readme",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
+    "@playwright/mcp": "0.0.88",
     "zod": "^4.6.7"
   },
   "private": "true",

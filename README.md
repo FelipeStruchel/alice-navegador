@@ -1,37 +1,122 @@
 # alice-navegador
 
-Gateway MCP "Alice Browser": as 15 ações do doc, com a política de segurança da Alice na frente do motor
-(Playwright MCP). Independente da Alice; é plugado depois pelo contrato de plugins MCP.
-Doc de desenho: https://claude.ai/artifact/CMorYiiRQrtzr3QuEgpR5D
+Um navegador para agentes de IA que não depende do modelo. É um servidor
+[MCP](https://modelcontextprotocol.io) que dá a qualquer modelo (Claude, GPT, Gemini, um modelo local)
+15 ações de navegação no Chrome, com uma política de segurança que fica **fora do modelo** e que ele
+não consegue desligar.
+
+Faz parte da Alice, minha assistente pessoal de IA, mas é independente dela: qualquer cliente MCP pode usar.
+
+## Por que existe
+
+Agentes que navegam costumam vir presos a um fornecedor (a extensão de um, o navegador hospedado de outro)
+e confiam no próprio modelo para não fazer besteira. Aqui a ideia é o contrário:
+
+- **Agnóstico ao modelo.** O contrato é MCP. Trocar o modelo não muda nada no navegador.
+- **Segurança fora do prompt.** Quem decide se uma ação passa é o gateway, por regra, antes de chegar ao
+  Chrome. Uma página maliciosa pode convencer o modelo, mas não convence o gateway.
+- **Confirmação que o modelo não enxerga.** Ações que precisam de um "sim" humano ficam pendentes num canal
+  de controle separado, com outro token. O modelo pode pedir, mas não pode aprovar.
+- **Perfil próprio.** O agente usa um perfil do Chrome só dele e abre o navegador sozinho quando está fechado.
+  As abas do usuário ficam de fora.
+
+## Arquitetura
+
+```mermaid
+flowchart LR
+    M[Modelo / cliente MCP] -- "MCP (stdio ou HTTP + token)" --> G
+    subgraph G[Gateway alice-navegador]
+        P[Política por site e por ação]
+        C[Conteúdo marcado como não confiável]
+        F[Fila de confirmação e hand-off]
+    end
+    G -- CDP --> E[Playwright MCP]
+    E --> B[Chrome com perfil da Alice]
+    N[Núcleo / app do usuário] -- "canal de controle + admin token" --> F
+```
+
+1. O modelo chama uma das 15 ações.
+2. O gateway classifica a ação (leitura, navegação, escrita, controle) e consulta o nível do site.
+3. A ação passa, é negada com um erro tipado, ou fica pendente esperando confirmação no canal de controle.
+4. O que volta da página é embrulhado como conteúdo não confiável antes de chegar ao modelo.
+5. Tudo vai para um log local, sem o texto digitado.
+
+### As 15 ações
+
+| Classe | Ações |
+| --- | --- |
+| leitura | `tabs_list`, `snapshot`, `read_text`, `screenshot`, `wait_for` |
+| navegação | `tab_open`, `tab_close`, `navigate` |
+| escrita | `click`, `type`, `fill_form`, `select_option`, `press_key`, `handle_dialog` |
+| controle | `hand_off` (devolve um passo para a pessoa: login, 2FA, CAPTCHA, pagamento) |
+
+### Regras de segurança implementadas
+
+- **Níveis por site:** `bloqueado`, `leitura` (padrão para o que não está na lista), `confirmar` e `livre`.
+  O domínio mais específico vence, e a checagem se repete depois da ação: um redirecionamento para site
+  bloqueado limpa a aba.
+- **Confirmação** antes de qualquer escrita em site `confirmar`, e sempre para enviar, comprar, postar ou excluir.
+- **Campos sensíveis recusados:** senha, cartão e código de verificação. O campo é inspecionado e, na dúvida,
+  a ação é negada.
+- **Sem vazamento entre sites:** texto lido em um site não é digitado em outro sem confirmação.
+- **Escopo de abas:** só as abas do grupo da Alice; as do usuário não são tocadas.
+- **Refs só do último snapshot:** o modelo nunca passa seletor CSS, só referências que o gateway acabou de entregar.
+- **Rotinas só leem**, e existe um botão **Parar** que congela tudo.
 
 ## Rodar
-    npm install
-    npm test                 # 31 testes (política, conteúdo, gateway com motor falso, HTTP, servidor)
-    node src/servidor.ts     # servidor MCP em stdio (a Alice inicia este processo)
-    node src/servidor.ts --http           # MCP por HTTP em 127.0.0.1:7422/mcp, com token próprio
-    node src/servidor.ts --http --stdio   # os dois no mesmo processo
-    node teste/e2e.mjs       # ponta a ponta com Chrome real (abre o perfil da Alice)
 
-## Como funciona
-- **Chrome fechado:** o gateway lança o Chrome com o perfil próprio da Alice e `--remote-debugging-port`
-  (o Chrome 136+ ignora a porta no perfil padrão, por isso o perfil é separado). No WSL, uma ponte
-  (`ponte/relay-windows.mjs` + encaminhador local) liga o loopback do Windows ao WSL.
-- **Motor:** Playwright MCP por CDP (`modo: "cdp"`). Modo `"extensao"` (anexar ao Chrome do Felipe, com Allow) existe, mas ainda não foi testado.
-- **Config:** `~/.config/alice-navegador/config.json` (ou `ALICE_NAV_CONFIG`): `{ "sites": {"github.com": "confirmar"}, "porta": 9333, "controle": 7421, "mcpHttp": 7422 }`.
-  Níveis: `bloqueado`, `leitura` (padrão fora da lista), `confirmar`, `livre`.
-- **Só o núcleo confirma:** `127.0.0.1:7421` com `Authorization: Bearer <admin.token>`:
-  `GET /pendentes`, `POST /confirmar/:id`, `/negar/:id`, `/devolvido/:id` (hand-off), `/parar`, `/retomar`.
-  Não é ferramenta MCP, então o modelo não enxerga.
-- **MCP por HTTP:** `127.0.0.1:7422/mcp` com `Authorization: Bearer <mcp.token>` (ou `ALICE_NAV_MCP_TOKEN`).
-  Token diferente do `admin.token`: o modelo chama as ações, mas não confirma. Detalhes em `docs/transporte-http.md`.
-- **Log:** `logs/acoes.jsonl` na pasta de config (nunca grava o que foi digitado).
+Requer Node.js 22.18 ou mais novo (roda TypeScript direto, sem build) e Google Chrome.
 
-## Regras implementadas
-sites com níveis e checagem pós-ação (redirecionamento para site bloqueado limpa a aba) · confirmação antes de
-escrita em `confirmar`, e sempre para enviar/comprar/postar/excluir · senha, cartão e código recusados (inspeção do campo; falha fechada) ·
-conteúdo da página embrulhado como não confiável · texto de um site não é digitado em outro sem confirmação ·
-só abas do grupo da Alice · ref só do último snapshot (seletor nunca passa) · rotina só lê · botão Parar.
+```bash
+npm install
+npm test                               # 31 testes, sem Chrome
+node src/servidor.ts                   # MCP em stdio (o cliente inicia o processo)
+node src/servidor.ts --http            # MCP por HTTP em 127.0.0.1:7422/mcp, com token
+node src/servidor.ts --http --stdio    # os dois no mesmo processo
+node teste/e2e.mjs                     # ponta a ponta com Chrome real
+```
 
-## Pendente
-modo extensão testado · segundo modelo no teste · login do Felipe no perfil da Alice ·
-integração com confirmação no app/WhatsApp (fatia do núcleo).
+### Configuração
+
+Arquivo `~/.config/alice-navegador/config.json` (ou o caminho em `ALICE_NAV_CONFIG`):
+
+```json
+{ "sites": { "github.com": "confirmar" }, "porta": 9333, "controle": 7421, "mcpHttp": 7422 }
+```
+
+- **Canal de controle:** `127.0.0.1:7421`, com `Authorization: Bearer <admin.token>`.
+  Rotas `GET /pendentes`, `POST /confirmar/:id`, `/negar/:id`, `/devolvido/:id`, `/parar`, `/retomar`.
+  Não é ferramenta MCP, então o modelo não tem como chamar.
+- **MCP por HTTP:** `127.0.0.1:7422/mcp`, com `Authorization: Bearer <mcp.token>` (ou `ALICE_NAV_MCP_TOKEN`).
+  É um token diferente do de controle, gerado na primeira subida com permissão 0600. Só escuta em loopback,
+  recusa `Origin` de página e valida o `Host` (proteção contra DNS rebinding). Detalhes em
+  [`docs/transporte-http.md`](docs/transporte-http.md).
+- **Log:** `logs/acoes.jsonl` na pasta de config.
+
+### WSL e Windows
+
+O gateway pode rodar no WSL controlando o Chrome do Windows. Uma ponte (`ponte/relay-windows.mjs`) liga
+o loopback do Windows ao WSL. O Chrome 136+ ignora a porta de debug no perfil padrão, por isso o agente
+usa um perfil separado. O registro dos testes está em [`docs/teste-motor.md`](docs/teste-motor.md) e
+[`docs/resultado-teste.md`](docs/resultado-teste.md).
+
+## Testes
+
+`npm test` roda 31 testes com o runner nativo do Node, cobrindo a política, o embrulho de conteúdo,
+o gateway (com um motor falso, sem Chrome), o transporte HTTP (tokens, `Host`, `Origin`, sessões, loopback)
+e o servidor em stdio e HTTP. `teste/e2e.mjs` faz o caminho completo com o Chrome real.
+
+## Estado
+
+Funciona hoje: modo CDP com perfil próprio, as 15 ações, a política, o canal de controle e os dois transportes.
+
+Próximos passos:
+
+- modo extensão (anexar ao Chrome já aberto do usuário, com permissão a cada conexão);
+- teste com um segundo modelo, para provar a independência de fornecedor;
+- login nos sites dentro do perfil do agente via `hand_off`;
+- confirmações chegando pelo app da Alice.
+
+## Licença
+
+[MIT](LICENSE)

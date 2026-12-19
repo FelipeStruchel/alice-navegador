@@ -2,7 +2,7 @@
 
 Um navegador para agentes de IA que não depende do modelo. É um servidor
 [MCP](https://modelcontextprotocol.io) que dá a qualquer modelo (Claude, GPT, Gemini, um modelo local)
-15 ações de navegação no Chrome, com uma política de segurança que fica **fora do modelo** e que ele
+16 ações de navegação no Chrome, com uma política de segurança que fica **fora do modelo** e que ele
 não consegue desligar.
 
 Faz parte da Alice, minha assistente pessoal de IA, mas é independente dela: qualquer cliente MCP pode usar.
@@ -17,8 +17,8 @@ e confiam no próprio modelo para não fazer besteira. Aqui a ideia é o contrá
   Chrome. Uma página maliciosa pode convencer o modelo, mas não convence o gateway.
 - **Confirmação que o modelo não enxerga.** Ações que precisam de um "sim" humano ficam pendentes num canal
   de controle separado, com outro token. O modelo pode pedir, mas não pode aprovar.
-- **Perfil próprio.** O agente usa um perfil do Chrome só dele e abre o navegador sozinho quando está fechado.
-  As abas do usuário ficam de fora.
+- **Dois modos.** Num perfil do Chrome só do agente, que ele abre sozinho quando está fechado e que nunca
+  salva senha; ou no Chrome do dia a dia, pela extensão do Playwright, preso a um grupo de abas "Alice".
 
 ## Arquitetura
 
@@ -30,25 +30,27 @@ flowchart LR
         C[Conteúdo marcado como não confiável]
         F[Fila de confirmação e hand-off]
     end
-    G -- CDP --> E[Playwright MCP]
-    E --> B[Chrome com perfil da Alice]
-    N[Núcleo / app do usuário] -- "canal de controle + admin token" --> F
+    G -- "MCP (stdio)" --> E[Playwright MCP]
+    E -- CDP --> B[Chrome com perfil da Alice]
+    E -- extensão --> D[Chrome do usuário, grupo de abas Alice]
+    N[Núcleo / app do usuário] -- "canal de controle + admin token + eventos" --> F
 ```
 
-1. O modelo chama uma das 15 ações.
+1. O modelo chama uma das 16 ações.
 2. O gateway classifica a ação (leitura, navegação, escrita, controle) e consulta o nível do site.
 3. A ação passa, é negada com um erro tipado, ou fica pendente esperando confirmação no canal de controle.
+   O núcleo recebe o pedido por eventos e leva ao app; o modelo espera o desfecho com `aguardar`.
 4. O que volta da página é embrulhado como conteúdo não confiável antes de chegar ao modelo.
 5. Tudo vai para um log local, sem o texto digitado.
 
-### As 15 ações
+### As 16 ações
 
-| Classe    | Ações                                                                       |
-| --------- | --------------------------------------------------------------------------- |
-| leitura   | `tabs_list`, `snapshot`, `read_text`, `screenshot`, `wait_for`              |
-| navegação | `tab_open`, `tab_close`, `navigate`                                         |
-| escrita   | `click`, `type`, `fill_form`, `select_option`, `press_key`, `handle_dialog` |
-| controle  | `hand_off` (devolve um passo para a pessoa: login, 2FA, CAPTCHA, pagamento) |
+| Classe    | Ações                                                                                    |
+| --------- | ---------------------------------------------------------------------------------------- |
+| leitura   | `tabs_list`, `snapshot`, `read_text`, `screenshot`, `wait_for`                           |
+| navegação | `tab_open`, `tab_close`, `navigate`                                                      |
+| escrita   | `click`, `type`, `fill_form`, `select_option`, `press_key`, `handle_dialog`              |
+| controle  | `hand_off` (passo da pessoa: login, 2FA, CAPTCHA, pagamento), `aguardar` (resposta dela) |
 
 ### Regras de segurança implementadas
 
@@ -61,7 +63,10 @@ flowchart LR
 - **Sem vazamento entre sites:** texto lido em um site não é digitado em outro sem confirmação.
 - **Escopo de abas:** só as abas do grupo da Alice; as do usuário não são tocadas.
 - **Refs só do último snapshot:** o modelo nunca passa seletor CSS, só referências que o gateway acabou de entregar.
-- **Rotinas só leem**, e existe um botão **Parar** que congela tudo.
+- **Rotinas só leem**, e existe um botão **Parar** que congela tudo e cancela as confirmações abertas.
+- **Pedidos vencem:** uma confirmação sem resposta em 10 minutos vence e nada é feito.
+- **Perfil sem senha:** o perfil da Alice é aberto com o salvamento de senha, o login automático e o
+  preenchimento de cartão e endereço desligados. O login nos sites é feito pela pessoa; fica só a sessão.
 
 ## Rodar
 
@@ -69,11 +74,13 @@ Requer Node.js 22.18 ou mais novo (roda TypeScript direto, sem build) e Google C
 
 ```bash
 npm install
-npm test                               # 31 testes, sem Chrome
+npm test                               # testes, sem Chrome
 node src/servidor.ts                   # MCP em stdio (o cliente inicia o processo)
 node src/servidor.ts --http            # MCP por HTTP em 127.0.0.1:7422/mcp, com token
 node src/servidor.ts --http --stdio    # os dois no mesmo processo
 node teste/e2e.mjs                     # ponta a ponta com Chrome real
+node src/cli.ts pendentes              # canal de controle pela linha de comando (ajuda: node src/cli.ts)
+node src/cli.ts entrar github.com      # abre o site no perfil da Alice para você fazer login
 ```
 
 ### Configuração
@@ -81,12 +88,17 @@ node teste/e2e.mjs                     # ponta a ponta com Chrome real
 Arquivo `~/.config/alice-navegador/config.json` (ou o caminho em `ALICE_NAV_CONFIG`):
 
 ```json
-{ "sites": { "github.com": "confirmar" }, "porta": 9333, "controle": 7421, "mcpHttp": 7422 }
+{ "sites": { "github.com": "confirmar" }, "porta": 9333, "controle": 7421, "mcpHttp": 7422, "modo": "cdp" }
 ```
 
+- **Modo:** `cdp` (perfil próprio da Alice, padrão) ou `extensao` (o seu Chrome, pela extensão do Playwright).
+  Detalhes em [`docs/modo-extensao.md`](docs/modo-extensao.md). Login nos sites do perfil dela:
+  [`docs/login-no-perfil.md`](docs/login-no-perfil.md).
+
 - **Canal de controle:** `127.0.0.1:7421`, com `Authorization: Bearer <admin.token>`.
-  Rotas `GET /pendentes`, `POST /confirmar/:id`, `/negar/:id`, `/devolvido/:id`, `/parar`, `/retomar`.
-  Não é ferramenta MCP, então o modelo não tem como chamar.
+  Pedidos, eventos ao vivo (SSE), confirmar, negar, devolver hand-off, entrar num site, Parar.
+  Não é ferramenta MCP, então o modelo não tem como chamar. O contrato com o núcleo e o app está em
+  [`docs/confirmacao-pelo-app.md`](docs/confirmacao-pelo-app.md).
 - **MCP por HTTP:** `127.0.0.1:7422/mcp`, com `Authorization: Bearer <mcp.token>` (ou `ALICE_NAV_MCP_TOKEN`).
   É um token diferente do de controle, gerado na primeira subida com permissão 0600. Só escuta em loopback,
   recusa `Origin` de página e valida o `Host` (proteção contra DNS rebinding). Detalhes em
@@ -102,23 +114,25 @@ usa um perfil separado. O registro dos testes está em [`docs/teste-motor.md`](d
 
 ## Testes
 
-`npm test` roda 31 testes com o runner nativo do Node, cobrindo a política, o embrulho de conteúdo,
-o gateway (com um motor falso, sem Chrome), o transporte HTTP (tokens, `Host`, `Origin`, sessões, loopback)
-e o servidor em stdio e HTTP. `teste/e2e.mjs` faz o caminho completo com o Chrome real.
+`npm test` roda os testes com o runner nativo do Node, cobrindo a política, o embrulho de conteúdo,
+o gateway (com um motor falso, sem Chrome), os pedidos de confirmação e hand-off (eventos, prazo, `aguardar`,
+login), o canal de controle, o comando do motor nos dois modos, o perfil sem senha, o transporte HTTP
+(tokens, `Host`, `Origin`, sessões, loopback) e o servidor em stdio e HTTP. `teste/e2e.mjs` faz o caminho completo com o Chrome real.
 
 No GitHub Actions, todo pull request checa os tipos e roda esses testes em Node 22 e 24, e confere as
 mensagens de commit no padrão Conventional Commits. Veja [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Estado
 
-Funciona hoje: modo CDP com perfil próprio, as 15 ações, a política, o canal de controle e os dois transportes.
+Funciona hoje: modo CDP com perfil próprio, modo extensão (com aprovação a cada conexão ou token), as 16
+ações, a política, login nos sites dentro do perfil do agente, o canal de controle com eventos e os dois
+transportes. O Playwright MCP tem versão fixa (`package.json`).
 
 Próximos passos:
 
-- modo extensão (anexar ao Chrome já aberto do usuário, com permissão a cada conexão);
-- teste com um segundo modelo, para provar a independência de fornecedor;
-- login nos sites dentro do perfil do agente via `hand_off`;
-- confirmações chegando pelo app da Alice.
+- confirmações chegando pelo app da Alice (o gateway já expõe tudo; falta o lado do núcleo e as telas);
+- teste do modo extensão no Chrome real com a extensão instalada;
+- teste com um segundo modelo, para provar a independência de fornecedor.
 
 ## Licença
 

@@ -18,7 +18,7 @@ A porta vem de `mcpHttp` no `config.json` (padrão 7422). O processo escreve no 
   (`~/.config/alice-navegador/` ou `ALICE_NAV_CONFIG`). Na primeira subida o arquivo é gerado com 64 caracteres hex, modo 0600.
 - **É outro token, não o `admin.token` do canal de controle.** O servidor se recusa a subir se os dois forem iguais
   ou se o do MCP tiver menos de 32 caracteres. O `admin.token` não abre o `/mcp`, e o token do MCP não abre o controle.
-  Assim o modelo usa as 15 ações, mas confirmar, negar, devolver hand-off e Parar ficam só com o núcleo.
+  Assim o modelo usa as 16 ações, mas confirmar, negar, devolver hand-off e Parar ficam só com o núcleo.
 - Nunca vai para o repositório (`*.token` está no `.gitignore`).
 
 ## Proteções

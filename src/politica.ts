@@ -59,6 +59,12 @@ export function nivelDe(url: string, cfg: ConfigSites): Nivel {
 const ACAO_SENSIVEL =
   /\b(enviar|submit|send|comprar|buy|purchase|pagar|pay|checkout|finalizar|postar|post|publicar|publish|tweet|excluir|apagar|deletar|delete|remove|remover|confirmar pedido|place order)\b/i;
 
+/** Clicar em enviar, comprar, postar ou excluir (e afins): no app, o sim pelo celular pede a digital. */
+export function acaoSensivel(acao: NomeAcao, elemento?: string): boolean {
+  if (acao === 'press_key' || acao === 'handle_dialog') return true;
+  return !!elemento && ACAO_SENSIVEL.test(elemento);
+}
+
 export type Contexto = {
   acao: NomeAcao;
   /** URL da aba no momento da ação (ou destino, para navegação). */

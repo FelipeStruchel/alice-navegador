@@ -256,3 +256,20 @@ test('hand-off que não é login (captcha) não procura campos', async () => {
   assert.equal(g.listarPendentes()[0]!.campos, undefined);
   assert.ok(!chamadas.some((c) => c.f === 'browser_evaluate' && c.a.function.includes('achados')));
 });
+
+test('prefiro digitar na janela: quando o formulário some, o pedido sai da fila sozinho', async () => {
+  const { motor, estado } = motorLogin('senha');
+  const { g, eventos, logins } = gw(motor);
+  const h: any = await g.acao('hand_off', { aba: 't1', motivo: 'entrar', tipo: 'login' });
+  assert.equal(await g.vigiarJanela(h.id, 'app-pc', 10), true);
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(g.listarPendentes().length, 1, 'formulário ainda na tela: continua esperando');
+  estado.tela = 'conta'; // ele entrou digitando na janela da Alice
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(g.listarPendentes().length, 0);
+  const fim = eventos.find((e) => e.tipo === 'resolvido');
+  assert.deepEqual([fim.desfecho, fim.quem], ['devolvido', 'app-pc']);
+  assert.deepEqual(logins, ['www.loja.com']);
+  const c: any = await g.acao('hand_off', { aba: 't1', motivo: 'resolver', tipo: 'captcha' });
+  assert.equal(await g.vigiarJanela(c.id), false, 'desafio de imagem não tem formulário para vigiar');
+});

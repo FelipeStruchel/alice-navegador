@@ -62,6 +62,7 @@ export function iniciarControle(g: Gateway, porta: number, token: string, extras
       if (rota === 'confirmar' && id) return json(200, await g.confirmarPendente(id, quem));
       if (rota === 'negar' && id) return json(200, { ok: g.negarPendente(id, quem) });
       if (rota === 'devolvido' && id) return json(200, { ok: g.devolverHandoff(id, quem) });
+      if (rota === 'janela' && id) return json(200, { ok: await g.vigiarJanela(id, quem) });
       if (rota === 'preencher' && id) {
         // Login digitado no app: o valor só passa por aqui de passagem, nunca é logado nem respondido.
         const corpo = await lerJson(req);

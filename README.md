@@ -119,4 +119,4 @@ Próximos passos:
 
 ## Licença
 
-[MIT](LICENSE)
+Ainda não definida. Até lá, todos os direitos reservados.

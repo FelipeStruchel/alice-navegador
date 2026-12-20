@@ -1,5 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import net from 'node:net';
+import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { prepararPerfil } from './perfil.ts';
 
@@ -14,6 +16,42 @@ export type OpcoesChrome = {
 const emWsl = !!process.env.WSL_DISTRO_NAME;
 const CHROME_WIN = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export type ChromeAchado = { exe: string; nome: 'Chrome' | 'Chromium' } | { exe: null; edge: string | null };
+
+/**
+ * Acha o Chrome deste computador, pelo jeito de cada sistema, sem caminho fixo: no Windows nas pastas de
+ * programas da máquina e do usuário, no Mac em Aplicativos (do sistema e do usuário), no Linux pelo PATH.
+ * Sem Chrome, diz se há um Edge (a tela oferece instalar o Chrome; o Edge não serve ao modo da Alice).
+ */
+export function acharChrome(
+  plataforma: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  existe: (p: string) => boolean = existsSync,
+): ChromeAchado {
+  if (env.ALICE_NAV_CHROME && existe(env.ALICE_NAV_CHROME)) return { exe: env.ALICE_NAV_CHROME, nome: 'Chrome' };
+  const candidatos: Array<[string, 'Chrome' | 'Chromium']> = [];
+  let edge: string[] = [];
+  if (plataforma === 'win32') {
+    const raizes = [env.ProgramFiles, env['ProgramFiles(x86)'], env.LOCALAPPDATA].filter(Boolean) as string[];
+    for (const r of raizes) candidatos.push([join(r, 'Google', 'Chrome', 'Application', 'chrome.exe'), 'Chrome']);
+    edge = raizes.map((r) => join(r, 'Microsoft', 'Edge', 'Application', 'msedge.exe'));
+  } else if (plataforma === 'darwin') {
+    for (const r of ['/Applications', join(env.HOME ?? '', 'Applications')]) {
+      candidatos.push([join(r, 'Google Chrome.app', 'Contents', 'MacOS', 'Google Chrome'), 'Chrome']);
+      candidatos.push([join(r, 'Chromium.app', 'Contents', 'MacOS', 'Chromium'), 'Chromium']);
+    }
+    edge = ['/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'];
+  } else {
+    const pastas = (env.PATH ?? '').split(delimiter).filter(Boolean);
+    for (const nome of ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser']) {
+      for (const p of pastas) candidatos.push([join(p, nome), nome.startsWith('google') ? 'Chrome' : 'Chromium']);
+    }
+    edge = pastas.map((p) => join(p, 'microsoft-edge'));
+  }
+  for (const [exe, nome] of candidatos) if (existe(exe)) return { exe, nome };
+  return { exe: null, edge: edge.find((e) => existe(e)) ?? null };
+}
 
 async function cdpVivo(porta: number): Promise<boolean> {
   try {
@@ -83,8 +121,13 @@ export async function garantirNavegador(o: OpcoesChrome): Promise<Navegador> {
     limpar.push(() => enc.close());
   } else if (!(await cdpVivo(o.porta))) {
     semSenhaSalva(o.perfil, log);
+    const achado = o.chromeExe ? { exe: o.chromeExe } : acharChrome();
+    if (!achado.exe) {
+      const edge = 'edge' in achado && achado.edge ? ' (achei o Edge, mas a Alice usa o Chrome)' : '';
+      throw new Error(`chrome_ausente: o Google Chrome não está instalado neste computador${edge}`);
+    }
     const p = spawn(
-      o.chromeExe ?? 'google-chrome',
+      achado.exe,
       [
         `--user-data-dir=${o.perfil}`,
         `--remote-debugging-port=${o.porta}`,

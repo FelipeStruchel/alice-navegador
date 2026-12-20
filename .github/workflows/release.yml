@@ -1,0 +1,36 @@
+name: Release
+
+# Numa tag v*: o pacote do navegador como peça da Alice (código e package-lock, sem node_modules) e o peca.json
+# pronto para o catálogo (alice-conectores).
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: A versão da tag é a do package.json
+        run: |
+          v=$(node -p "require('./package.json').version")
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, package.json $v"; exit 1; }
+          echo "VERSAO=$v" >> "$GITHUB_ENV"
+      - name: Pacote
+        run: |
+          mkdir -p dist
+          # Data e dono fixos: o mesmo código dá o mesmo arquivo (e o mesmo hash).
+          tar --sort=name --mtime="@0" --owner=0 --group=0 --numeric-owner \
+            --exclude='*.test.ts' --transform "s,^,alice-navegador-$VERSAO/," \
+            -czf "dist/alice-navegador-$VERSAO.tar.gz" src ponte package.json package-lock.json LICENSE.md README.md
+          python3 ferramentas/manifesto.py "dist/alice-navegador-$VERSAO.tar.gz" "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY" > dist/peca.json
+          cat dist/peca.json
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes "Navegador da Alice $GITHUB_REF_NAME como peça. O peca.json vai para o alice-conectores."

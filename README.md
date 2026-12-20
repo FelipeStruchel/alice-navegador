@@ -124,6 +124,21 @@ o loopback do Windows ao WSL. O Chrome 136+ ignora a porta de debug no perfil pa
 usa um perfil separado. O registro dos testes está em [`docs/teste-motor.md`](docs/teste-motor.md) e
 [`docs/resultado-teste.md`](docs/resultado-teste.md).
 
+## Como peça da Alice
+
+A Alice instala e liga o navegador sozinha, como uma peça do catálogo assinado (etapa 7b da Alice): o release
+(`.github/workflows/release.yml`) publica o código com o package-lock e o `peca.json`, que vai para o
+`alice-conectores`. A Alice instala as dependências com o Node e o npm dela e escolhe as portas e a pasta:
+
+| Variável                                                      | Para quê                                                                                                                                           |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ALICE_NAV_CONFIG`                                            | A pasta de config (tokens, `config.json`): os dados da peça.                                                                                       |
+| `ALICE_NAV_PERFIL`                                            | O perfil do Chrome da Alice, dentro dos dados da peça.                                                                                             |
+| `ALICE_NAV_PORTA`, `ALICE_NAV_CONTROLE`, `ALICE_NAV_MCP_HTTP` | As portas que a Alice escolheu (mandam sobre o `config.json`).                                                                                     |
+| `ALICE_NAV_CHROME`                                            | Opcional: o Chrome a usar. Sem ela, o navegador acha o Chrome de cada sistema (pastas de programas no Windows, Aplicativos no Mac, PATH no Linux). |
+
+Sem Chrome, o navegador sobe e responde `chrome_ausente` na hora de abrir uma página, dizendo se achou um Edge.
+
 ## Testes
 
 `npm test` roda os testes com o runner nativo do Node, cobrindo a política, o embrulho de conteúdo,

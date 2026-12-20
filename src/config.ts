@@ -37,11 +37,29 @@ function perfilPadrao(): string {
   return perfilCache;
 }
 function calcularPerfil(): string {
+  // Como peça da Alice, o perfil mora nos dados da peça (ALICE_NAV_PERFIL, escrito pelo manifesto).
+  if (process.env.ALICE_NAV_PERFIL) return process.env.ALICE_NAV_PERFIL;
   if (process.env.WSL_DISTRO_NAME) {
     const la = execFileSync('cmd.exe', ['/c', 'echo %LOCALAPPDATA%'], { encoding: 'utf8', cwd: '/mnt/c' }).trim();
     return `${la}\\AliceNavegador\\perfil`;
   }
+  if (process.platform === 'win32') return join(process.env.LOCALAPPDATA ?? homedir(), 'AliceNavegador', 'perfil');
+  if (process.platform === 'darwin')
+    return join(homedir(), 'Library', 'Application Support', 'alice-navegador', 'perfil');
   return join(homedir(), '.local', 'share', 'alice-navegador', 'perfil');
+}
+
+/** Portas escolhidas pela Alice quando o navegador roda como peça (elas mandam sobre o config.json). */
+function portasDoAmbiente(): Partial<Pick<Config, 'porta' | 'controle' | 'mcpHttp'>> {
+  const out: Partial<Pick<Config, 'porta' | 'controle' | 'mcpHttp'>> = {};
+  const ler = (v: string | undefined) => (v && /^\d{1,5}$/.test(v) ? Number(v) : undefined);
+  const porta = ler(process.env.ALICE_NAV_PORTA);
+  const controle = ler(process.env.ALICE_NAV_CONTROLE);
+  const mcpHttp = ler(process.env.ALICE_NAV_MCP_HTTP);
+  if (porta) out.porta = porta;
+  if (controle) out.controle = controle;
+  if (mcpHttp) out.mcpHttp = mcpHttp;
+  return out;
 }
 
 /** Lida a cada uso: o Felipe edita sites.json e vale na próxima ação. */
@@ -56,7 +74,8 @@ export function lerConfig(): Config {
     modo: 'cdp',
     confirmacaoMin: 10,
     ...salvo,
-    perfil: salvo.perfil ?? perfilPadrao(),
+    ...portasDoAmbiente(),
+    perfil: process.env.ALICE_NAV_PERFIL ?? salvo.perfil ?? perfilPadrao(),
     extensao: { cor: 'purple', esperaS: 120, ...salvo.extensao },
   };
 }

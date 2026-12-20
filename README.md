@@ -64,12 +64,19 @@ flowchart LR
 - **Escopo de abas:** só as abas do grupo da Alice; as do usuário não são tocadas.
 - **Refs só do último snapshot:** o modelo nunca passa seletor CSS, só referências que o gateway acabou de entregar.
 - **Rotinas só leem**, e existe um botão **Parar** que congela tudo e cancela as confirmações abertas.
+- **Bancos e cofres de senha bloqueados:** bancos, corretoras, carteiras e gerenciadores de senha começam em
+  `bloqueado`, e o painel do app não consegue tirá-los de lá.
+- **Ação sensível marcada:** clicar em enviar, comprar, pagar, postar ou excluir (e afins), apertar tecla e
+  responder diálogo saem marcados como sensíveis no pedido, para o app pedir a digital no celular.
+- **Foto com o alvo:** a foto da aba que vai no pedido mostra em amarelo o elemento em que a ação vai mexer; o
+  contorno é tirado logo depois da foto.
 - **Pedidos vencem:** uma confirmação sem resposta em 10 minutos vence e nada é feito.
 - **Perfil sem senha:** o perfil da Alice é aberto com o salvamento de senha, o login automático e o
   preenchimento de cartão e endereço desligados. O login nos sites é feito pela pessoa; fica só a sessão.
 - **Login pelo app sem passar pelo modelo:** o navegador acha os campos de login, a pessoa digita no app e o
   valor vai direto para a página, só se a aba ainda estiver no mesmo site. O que foi digitado é mascarado em
-  tudo que volta ao modelo e nunca vai para log ou disco.
+  tudo que volta ao modelo e nunca vai para log ou disco. Quem preferir digitar na própria janela escolhe isso
+  no app: a aba vem para a frente e o pedido se resolve sozinho quando o formulário de login some.
 
 ## Rodar
 
@@ -100,6 +107,8 @@ Arquivo `~/.config/alice-navegador/config.json` (ou o caminho em `ALICE_NAV_CONF
 
 - **Canal de controle:** `127.0.0.1:7421`, com `Authorization: Bearer <admin.token>`.
   Pedidos, eventos ao vivo (SSE), confirmar, negar, devolver hand-off, entrar num site, Parar.
+  Também lê e muda pelo app o modo, o nível de cada site e a cor do grupo de abas (`GET` e `POST /config`;
+  o que volta não tem portas, caminhos nem tokens, e a gravação mantém o resto do arquivo).
   Não é ferramenta MCP, então o modelo não tem como chamar. O contrato com o núcleo e o app está em
   [`docs/confirmacao-pelo-app.md`](docs/confirmacao-pelo-app.md).
 - **MCP por HTTP:** `127.0.0.1:7422/mcp`, com `Authorization: Bearer <mcp.token>` (ou `ALICE_NAV_MCP_TOKEN`).
@@ -128,14 +137,20 @@ mensagens de commit no padrão Conventional Commits. Veja [CONTRIBUTING.md](CONT
 ## Estado
 
 Funciona hoje: modo CDP com perfil próprio, modo extensão (com aprovação a cada conexão ou token), as 16
-ações, a política, login nos sites dentro do perfil do agente, o canal de controle com eventos e os dois
-transportes. O Playwright MCP tem versão fixa (`package.json`).
+ações, a política, login nos sites dentro do perfil do agente, login digitado no app, o canal de controle com
+eventos, o painel de modo, níveis e cor e os dois transportes. O Playwright MCP tem versão fixa (`package.json`).
 
-Próximos passos:
+Do lado da Alice, o núcleo e as telas que levam os pedidos para a fila do PC e do celular já estão na `main` do
+[alice](https://github.com/FelipeStruchel/alice) (módulo `alice.navegador`).
 
-- confirmações chegando pelo app da Alice (o gateway já expõe tudo; falta o lado do núcleo e as telas);
-- teste do modo extensão no Chrome real com a extensão instalada;
-- teste com um segundo modelo, para provar a independência de fornecedor.
+Falta:
+
+- testar num PC de verdade o modo perfil, o modo extensão com a extensão instalada e o login pelo app;
+- testar com um segundo modelo, para provar a independência de fornecedor.
+
+**Planejado** (etapa 7 da Alice, ainda não construído): o navegador vira uma peça que a Alice instala e liga
+sozinha, que acha o Chrome e escolhe portas livres sem `config.json` editado à mão. Com a Alice rodando direto
+no Windows, a ponte do WSL deixa de ser necessária.
 
 ## Licença
 

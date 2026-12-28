@@ -8,6 +8,10 @@ export type ExtrasControle = {
   modo?: () => string;
   /** Painel do app: lê e muda modo, níveis por site e o visual da extensão. */
   config?: { ler: () => unknown; mudar: (m: any) => { ok: true } | { erro: string } };
+  /** Conectores: se há um Chrome (ou o Edge que você escolheu) para usar, sem caminhos. */
+  chrome?: () => { achado: boolean; nome: string | null; edge: boolean };
+  /** O teste do fim de "Ligar o navegador": abre e fecha uma página no Chrome da Alice. */
+  testar?: () => Promise<{ ok: true } | { ok: false; erro: string }>;
 };
 
 const LIMITE_CORPO = 16 * 1024;
@@ -54,6 +58,7 @@ export function iniciarControle(g: Gateway, porta: number, token: string, extras
             parado: g.estaParado(),
             modo: extras.modo?.() ?? 'cdp',
             pendentes: g.listarPendentes().length,
+            ...(extras.chrome ? { chrome: extras.chrome() } : {}),
           });
         }
         return json(404, {});
@@ -81,6 +86,10 @@ export function iniciarControle(g: Gateway, porta: number, token: string, extras
       if (rota === 'config' && extras.config) {
         const r = extras.config.mudar(await lerJson(req));
         return json('erro' in r ? 400 : 200, 'erro' in r ? r : extras.config.ler());
+      }
+      if (rota === 'testar' && extras.testar) {
+        const r = await extras.testar();
+        return json(r.ok ? 200 : 409, r);
       }
       if (rota === 'parar') {
         g.parar();

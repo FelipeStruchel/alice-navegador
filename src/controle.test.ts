@@ -39,6 +39,8 @@ function motorFalso(): Motor {
   };
 }
 
+let testeOk = true;
+
 async function subir() {
   const d = mkdtempSync(join(tmpdir(), 'ctl-'));
   const logins = new Logins(join(d, 'logins.json'));
@@ -53,6 +55,8 @@ async function subir() {
   const srv = await iniciarControle(g, 0, TOKEN, {
     logins,
     modo: () => 'extensao',
+    chrome: () => ({ achado: false, nome: null, edge: true }),
+    testar: async () => (testeOk ? { ok: true as const } : { ok: false as const, erro: 'chrome_ausente: sem Chrome' }),
     config: {
       ler: () => cfg,
       mudar: (m: any) => {
@@ -164,7 +168,12 @@ test('entrar por HTTP: abre o site, devolvido grava o login; corpo inválido dá
       ['github.com'],
     );
     const estado: any = await (await s.req('GET', '/estado')).json();
-    assert.deepEqual(estado, { parado: false, modo: 'extensao', pendentes: 0 });
+    assert.deepEqual(estado, {
+      parado: false,
+      modo: 'extensao',
+      pendentes: 0,
+      chrome: { achado: false, nome: null, edge: true },
+    });
   } finally {
     s.fim();
   }
@@ -181,6 +190,23 @@ test('config pelo painel: lê, muda e recusa com 400', async () => {
     assert.equal(ruim.status, 400);
     assert.deepEqual(await ruim.json(), { erro: 'modo inválido' });
   } finally {
+    s.fim();
+  }
+});
+
+test('testar: 200 quando abriu e fechou a página, 409 com o motivo quando não', async () => {
+  const s = await subir();
+  try {
+    testeOk = true;
+    let r = await s.req('POST', '/testar');
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { ok: true });
+    testeOk = false;
+    r = await s.req('POST', '/testar');
+    assert.equal(r.status, 409);
+    assert.deepEqual(await r.json(), { ok: false, erro: 'chrome_ausente: sem Chrome' });
+  } finally {
+    testeOk = true;
     s.fim();
   }
 });

@@ -17,12 +17,15 @@ const emWsl = !!process.env.WSL_DISTRO_NAME;
 const CHROME_WIN = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export type ChromeAchado = { exe: string; nome: 'Chrome' | 'Chromium' } | { exe: null; edge: string | null };
+export type NomeNavegador = 'Chrome' | 'Chromium' | 'Edge';
+export type ChromeAchado =
+  { exe: string; nome: NomeNavegador; edge?: string | null } | { exe: null; edge: string | null };
 
 /**
  * Acha o Chrome deste computador, pelo jeito de cada sistema, sem caminho fixo: no Windows nas pastas de
  * programas da máquina e do usuário, no Mac em Aplicativos (do sistema e do usuário), no Linux pelo PATH.
- * Sem Chrome, diz se há um Edge (a tela oferece instalar o Chrome; o Edge não serve ao modo da Alice).
+ * Diz também onde está o Edge, quando há: com ``ALICE_NAV_NAVEGADOR=edge`` (você escolheu o Edge na tela
+ * "Falta o Chrome"), a Alice usa o Edge, com um perfil só dela, do mesmo jeito.
  */
 export function acharChrome(
   plataforma: NodeJS.Platform = process.platform,
@@ -49,8 +52,32 @@ export function acharChrome(
     }
     edge = pastas.map((p) => join(p, 'microsoft-edge'));
   }
-  for (const [exe, nome] of candidatos) if (existe(exe)) return { exe, nome };
-  return { exe: null, edge: edge.find((e) => existe(e)) ?? null };
+  const oEdge = edge.find((e) => existe(e)) ?? null;
+  if (env.ALICE_NAV_NAVEGADOR === 'edge' && oEdge) return { exe: oEdge, nome: 'Edge', edge: oEdge };
+  for (const [exe, nome] of candidatos) if (existe(exe)) return { exe, nome, edge: oEdge };
+  return { exe: null, edge: oEdge };
+}
+
+/** O que a tela de Conectores precisa saber, sem caminhos: se há um navegador para usar e se há um Edge. */
+export function situacaoDoChrome(achado: ChromeAchado = acharChrome()): {
+  achado: boolean;
+  nome: NomeNavegador | null;
+  edge: boolean;
+} {
+  return { achado: achado.exe !== null, nome: achado.exe ? achado.nome : null, edge: !!achado.edge };
+}
+
+/**
+ * Abre uma aba em branco e fecha, pela porta de debug: o teste do fim de "Ligar o navegador". Só serve ao perfil
+ * da Alice (no modo Seu Chrome quem abre é a extensão).
+ */
+export async function testarPagina(cdp: string): Promise<void> {
+  const r = await fetch(`${cdp}/json/new?about:blank`, { method: 'PUT', signal: AbortSignal.timeout(10_000) });
+  if (!r.ok) throw new Error(`navegador_indisponivel: o Chrome não abriu a página (${r.status})`);
+  const aba = (await r.json()) as { id?: string };
+  if (!aba.id) throw new Error('navegador_indisponivel: o Chrome abriu a página sem dizer qual');
+  const f = await fetch(`${cdp}/json/close/${encodeURIComponent(aba.id)}`, { signal: AbortSignal.timeout(10_000) });
+  if (!f.ok) throw new Error(`navegador_indisponivel: o Chrome não fechou a página (${f.status})`);
 }
 
 async function cdpVivo(porta: number): Promise<boolean> {
@@ -122,10 +149,7 @@ export async function garantirNavegador(o: OpcoesChrome): Promise<Navegador> {
   } else if (!(await cdpVivo(o.porta))) {
     semSenhaSalva(o.perfil, log);
     const achado = o.chromeExe ? { exe: o.chromeExe } : acharChrome();
-    if (!achado.exe) {
-      const edge = 'edge' in achado && achado.edge ? ' (achei o Edge, mas a Alice usa o Chrome)' : '';
-      throw new Error(`chrome_ausente: o Google Chrome não está instalado neste computador${edge}`);
-    }
+    if (!achado.exe) throw new Error('chrome_ausente: o Google Chrome não está instalado neste computador');
     const p = spawn(
       achado.exe,
       [

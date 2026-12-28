@@ -130,14 +130,17 @@ A Alice instala e liga o navegador sozinha, como uma peça do catálogo assinado
 (`.github/workflows/release.yml`) publica o código com o package-lock e o `peca.json`, que vai para o
 `alice-conectores`. A Alice instala as dependências com o Node e o npm dela e escolhe as portas e a pasta:
 
-| Variável                                                      | Para quê                                                                                                                                           |
-| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ALICE_NAV_CONFIG`                                            | A pasta de config (tokens, `config.json`): os dados da peça.                                                                                       |
-| `ALICE_NAV_PERFIL`                                            | O perfil do Chrome da Alice, dentro dos dados da peça.                                                                                             |
-| `ALICE_NAV_PORTA`, `ALICE_NAV_CONTROLE`, `ALICE_NAV_MCP_HTTP` | As portas que a Alice escolheu (mandam sobre o `config.json`).                                                                                     |
-| `ALICE_NAV_CHROME`                                            | Opcional: o Chrome a usar. Sem ela, o navegador acha o Chrome de cada sistema (pastas de programas no Windows, Aplicativos no Mac, PATH no Linux). |
+| Variável                                                      | Para quê                                                                                                                                                          |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ALICE_NAV_CONFIG`                                            | A pasta de config (tokens, `config.json`): os dados da peça.                                                                                                      |
+| `ALICE_NAV_PERFIL`                                            | O perfil do Chrome da Alice, dentro dos dados da peça.                                                                                                            |
+| `ALICE_NAV_PORTA`, `ALICE_NAV_CONTROLE`, `ALICE_NAV_MCP_HTTP` | As portas que a Alice escolheu (mandam sobre o `config.json`).                                                                                                    |
+| `ALICE_NAV_CHROME`                                            | Opcional: o Chrome a usar. Sem ela, o navegador acha o Chrome de cada sistema (pastas de programas no Windows, Aplicativos no Mac, PATH no Linux).                |
+| `ALICE_NAV_NAVEGADOR`                                         | `chrome` (padrão) ou `edge`: com `edge`, a Alice usa o Microsoft Edge deste computador, com um perfil só dela, quando você escolhe isso na tela "Falta o Chrome". |
 
-Sem Chrome, o navegador sobe e responde `chrome_ausente` na hora de abrir uma página, dizendo se achou um Edge.
+Sem Chrome, o navegador sobe e responde `chrome_ausente` na hora de abrir uma página. `GET /estado` no canal de
+controle diz se há um Chrome (ou o Edge escolhido) e se há um Edge, sem caminhos, e `POST /testar` abre o Chrome da
+Alice e abre e fecha uma página em branco: é o teste do fim de "Ligar o navegador" na Alice.
 
 ## Testes
 

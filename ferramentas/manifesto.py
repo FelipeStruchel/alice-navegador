@@ -39,6 +39,8 @@ def main() -> None:
         "runtime": {"tipo": "node", "versao": "24"},
         "sob_demanda": True,
         "portas": {"porta": 9333, "controle": 7421, "mcp": 7422},
+        # "edge" quando você escolhe usar o Microsoft Edge na tela "Falta o Chrome"
+        "config": {"navegador": {"padrao": "chrome"}},
         "preparar": [["{npm}", "ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"]],
         "execucao": {
             "comando": ["{node}", "{pasta}/src/servidor.ts", "--http"],
@@ -48,6 +50,7 @@ def main() -> None:
                 "ALICE_NAV_PORTA": "{porta}",
                 "ALICE_NAV_CONTROLE": "{porta.controle}",
                 "ALICE_NAV_MCP_HTTP": "{porta.mcp}",
+                "ALICE_NAV_NAVEGADOR": "{config.navegador}",
             },
         },
         "saude": {"tcp": True, "porta": "controle"},

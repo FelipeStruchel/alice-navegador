@@ -1,7 +1,7 @@
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { garantirNavegador } from './chrome.ts';
+import { acharChrome, garantirNavegador, situacaoDoChrome, testarPagina } from './chrome.ts';
 import { lerConfig, mudarConfig, PASTA, tokenAdmin, tokenExtensao, tokenMcp } from './config.ts';
 import { iniciarControle } from './controle.ts';
 import { criarServidorMcp } from './ferramentas.ts';
@@ -110,9 +110,25 @@ function configPublica() {
     extensao: { perfil: c.extensao.perfil ?? 'Default', cor: c.extensao.cor, comToken: !!tokenExtensao() },
   };
 }
+/** Abre o Chrome da Alice (se ainda não estiver aberto) e abre e fecha uma página. No modo Seu Chrome, nada a testar. */
+async function testar(): Promise<{ ok: true } | { ok: false; erro: string }> {
+  const cfg = lerConfig();
+  if (cfg.modo === 'extensao') return { ok: true };
+  try {
+    const nav = await garantirNavegador({ porta: cfg.porta, perfil: cfg.perfil, logar: stderr });
+    parar ??= nav.parar;
+    await testarPagina(nav.cdp);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, erro: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 const ctl = await iniciarControle(g, cfg0.controle, admin, {
   logins,
   modo: () => lerConfig().modo,
+  chrome: () => situacaoDoChrome(acharChrome()),
+  testar,
   config: {
     ler: configPublica,
     mudar: (m) => {
